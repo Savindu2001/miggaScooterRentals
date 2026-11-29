@@ -79,6 +79,7 @@ export function AgreementDoc(p: AgreementData & { env: Env; signatureUrl?: strin
       <h2>2. Driving documents</h2>
       <table class="adoc-t"><tbody>
         <Row2 a="Licence no." av={b.licence_no} b="Issued in" bv={b.licence_country} />
+        <Row2 a="Licence valid until" av={b.licence_expiry} b="IDP valid until" bv={b.idp_expiry} />
         <Row2 a="IDP no." av={b.idp_no} b="SL permit" bv={permitLabel(b)} />
       </tbody></table>
 
@@ -93,8 +94,9 @@ export function AgreementDoc(p: AgreementData & { env: Env; signatureUrl?: strin
       <table class="adoc-t adoc-money">
         <thead><tr><th>Item</th><th>Qty</th><th class="num">Amount</th></tr></thead>
         <tbody>
-          <tr><td>Scooter rental{pack ? ` (${pack})` : ''}</td><td>{days} day{days > 1 ? 's' : ''}</td><td class="num">{b.rental_price.toLocaleString('en-US')}</td></tr>
+          <tr><td>Scooter rental{pack ? ` (${pack})` : ''}{b.rental_price !== (p.rates ? bestPrice(p.rates, days).total : b.rental_price) ? ' incl. season / extension' : ''}</td><td>{days} day{days > 1 ? 's' : ''}</td><td class="num">{b.rental_price.toLocaleString('en-US')}</td></tr>
           {extras.map((e) => <tr><td>{e.name}</td><td>{e.qty}</td><td class="num">{e.total ? e.total.toLocaleString('en-US') : 'Free'}</td></tr>)}
+          {b.discount > 0 && <tr><td>{b.promo_code === 'RETURNING' ? 'Welcome back discount' : `Discount${b.promo_code ? ` (${b.promo_code})` : ''}`}</td><td></td><td class="num">−{b.discount.toLocaleString('en-US')}</td></tr>}
         </tbody>
         <tfoot>
           <tr><th colspan={2}>Total</th><th class="num">{b.total.toLocaleString('en-US')}</th></tr>

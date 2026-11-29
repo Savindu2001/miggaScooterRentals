@@ -1,4 +1,24 @@
-import { WorkerMailer } from 'worker-mailer'
+import { Email, WorkerMailer } from 'worker-mailer'
+import { LOGO_PNG_B64 } from './logoPng'
+import { qrGif } from './qr'
+import { toBase64 } from './agreementPdf'
+
+// Inline images: attachments named "inline-<name>" become Content-ID parts, shown inside the email (cid:<name>).
+// This makes the logo and the check-in QR show even before the website is live, and without "load images".
+const _getData = (Email.prototype as any).getEmailData
+;(Email.prototype as any).getEmailData = function () {
+  const d: string = _getData.call(this)
+  return inlineMime(d)
+}
+
+export function inlineMime(d: string): string {
+  return d
+    .replace(/Content-Description: inline-([\w.-]+)\r\nContent-Disposition: attachment; filename="inline-\1";\r\n\s+creation-date="[^"]*";\r\n/g,
+      (_m: string, n: string) => `Content-ID: <${n}>\r\nX-Attachment-Id: ${n}\r\nContent-Disposition: inline; filename="${n}"\r\n`)
+    .replace(/; name="inline-([\w.-]+)"/g, '; name="$1"')
+}
+
+export type MailFile = { filename: string; content: string; mimeType?: string }
 import type { Env } from './env'
 import type { Booking, BookingExtra, Money } from './bookings'
 import { fmtDT, lkr, permitServiceOn, taxiOn, waLink } from './util'
@@ -7,7 +27,7 @@ export const esc = (s: unknown) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 
 /** Send one email through Gmail SMTP. Never throws: failures are logged so a booking is never lost. */
-export async function sendMail(env: Env, to: string, subject: string, html: string): Promise<boolean> {
+export async function sendMail(env: Env, to: string, subject: string, html: string, files: MailFile[] = []): Promise<boolean> {
   if (!env.GMAIL_USER || !env.GMAIL_APP_PASSWORD) {
     console.log(`[mail skipped: GMAIL_USER/GMAIL_APP_PASSWORD not set] to=${to} subject=${subject}`)
     return false
@@ -26,6 +46,7 @@ export async function sendMail(env: Env, to: string, subject: string, html: stri
         to: { email: to },
         subject,
         html,
+        attachments: [...inlineFor(env, html), ...files],
         text: html.replace(/<style[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
       },
     )
@@ -34,6 +55,14 @@ export async function sendMail(env: Env, to: string, subject: string, html: stri
     console.error('mail failed', to, subject, e)
     return false
   }
+}
+
+function inlineFor(env: Env, html: string): MailFile[] {
+  const out: MailFile[] = []
+  if (html.includes('cid:migga-logo.png')) out.push({ filename: 'inline-migga-logo.png', content: LOGO_PNG_B64, mimeType: 'image/png' })
+  for (const m of html.matchAll(/cid:qr-([A-Z]{2}-\d{4}-\d+)\.gif/g))
+    out.push({ filename: `inline-qr-${m[1]}.gif`, content: toBase64(qrGif(`${env.SITE_URL}/staff/booking/${m[1]}`, 6)), mimeType: 'image/gif' })
+  return out
 }
 
 // ---------- building blocks (table layout + inline styles for email clients) ----------
@@ -51,7 +80,7 @@ function layout(env: Env, opts: { tag: string; eyebrow: string; title: string; i
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#EDE8DC;padding:24px 0"><tr><td align="center">
 <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#fff;border-radius:16px;overflow:hidden">
 <tr><td style="background:${C.ink};padding:18px 28px"><table width="100%" role="presentation"><tr>
-<td><img src="${site}/img/logo-email.png" width="34" height="28" alt="" style="vertical-align:middle"> <span style="font-weight:bold;font-size:20px;color:${C.sand};vertical-align:middle">migga</span></td>
+<td><img src="cid:migga-logo.png" width="34" height="28" alt="Migga" style="vertical-align:middle"> <span style="font-weight:bold;font-size:20px;color:${C.sand};vertical-align:middle">migga</span></td>
 <td align="right" style="font-size:13px;color:#DDE6DF">${esc(opts.tag)}</td></tr></table></td></tr>
 ${opts.hero || ''}
 <tr><td style="padding:28px 28px 18px">
@@ -76,6 +105,7 @@ const button = (href: string, label: string, dark = false) =>
 function priceRows(b: Booking, extras: BookingExtra[], m?: Money) {
   let r = row(b.kind === 'scooter' ? 'Rental' : b.kind === 'taxi' ? 'Trip' : 'Price', b.rental_price ? lkr(b.rental_price) : 'We will confirm')
   for (const e of extras) r += row(`${e.name}${e.qty > 1 ? ' ×' + e.qty : ''}`, e.total ? lkr(e.total) : 'Free')
+  if (b.discount) r += row(b.promo_code === 'RETURNING' ? 'Welcome back discount' : `Discount${b.promo_code ? ' (' + esc(b.promo_code) + ')' : ''}`, '−' + lkr(b.discount))
   r += row('Total', b.total ? lkr(b.total) : 'To be confirmed', true)
   if (m && m.paid) r += row('Paid', lkr(m.paid))
   if (m && m.balance > 0 && b.total) r += row('To pay (cash, or card + card fee)', lkr(m.balance), true)
@@ -87,12 +117,13 @@ function priceRows(b: Booking, extras: BookingExtra[], m?: Money) {
 export function scooterConfirmedEmail(env: Env, b: Booking, extras: BookingExtra[], m: Money, s: Record<string, string>) {
   const site = env.SITE_URL
   const body =
-    section('', `<table role="presentation"><tr><td><img src="${site}/qr/${b.token}.gif" width="150" height="150" alt="Check-in QR code ${esc(b.ref)}" style="display:block;border:1px solid ${C.line}"></td>
+    section('', `<table role="presentation"><tr><td><img src="cid:qr-${esc(b.ref)}.gif" width="150" height="150" alt="Check-in QR code ${esc(b.ref)}" style="display:block;border:1px solid ${C.line}"></td>
 <td style="padding-left:20px;font-size:14px;line-height:1.6;color:${C.muted}">Booking reference<br><span style="font-size:22px;font-weight:bold;color:${C.ink};letter-spacing:1px">${esc(b.ref)}</span><br>
 Pickup at <b style="color:${C.ink}">${esc(b.pickup_location || s.shop_address)}</b><br>${esc(fmtDT(b.start_at))}</td></tr></table>`) +
     section('Your booking', table(row('Scooter', `${esc(b.vehicle_name)} · ${esc(b.plate)}`) + row('Return', esc(fmtDT(b.end_at))) + priceRows(b, extras, m))) +
     section('Bring with you', `<ul style="margin:0;padding-left:20px;font-size:14px;line-height:1.8"><li>Your passport</li><li>Your home driving licence and <b>physical</b> International Driving Permit</li>${Number(s.card_fee_pct) > 0 ? `<li>Paying by card? A ${esc(s.card_fee_pct)}% card service fee charged by the bank is added. Cash has no fee.</li>` : ''}<li>${b.permit_option === 'arrange' && permitServiceOn(env) ? 'We will hand you your AAC permit at pickup' : 'Your Sri Lankan AAC recognition permit or DMT licence'}</li></ul>`, '#FBF7EE') +
     section('', button(s.maps_url || `https://www.google.com/maps/search/?api=1&query=Migga+Scooter+Rental+Sigiriya`, 'Get directions') + button(`${site}/b/${b.token}/agreement`, 'Signed agreement', true) +
+      `<div style="font-size:13px;color:${C.muted};margin:0 0 10px">📎 Your signed rental agreement is attached to this email as a PDF.</div>` +
       `<div style="font-size:14px"><a href="${site}/b/${b.token}" style="color:${C.green};font-weight:bold">Manage booking or request an extension</a></div>`)
   return layout(env, {
     tag: 'Scooter Rental · Sigiriya', eyebrow: 'Booking confirmed', title: `Your scooter is reserved, ${b.guest_name.split(' ')[0]}`,
@@ -170,4 +201,17 @@ export function adminAlertEmail(env: Env, b: Booking, what: string) {
   const body = section('', table(row('Guest', `${esc(b.guest_name)} · ${esc(b.phone)}`) + row('When', esc(fmtDT(b.start_at))) + row('Total', b.total ? lkr(b.total) : 'needs a price', true)) +
     `<div style="margin-top:12px">${button(`${env.SITE_URL}/admin/bookings/${b.id}`, 'Open in admin', true)}</div>`)
   return layout(env, { tag: 'Admin', eyebrow: b.ref, title: what, intro: '', body })
+}
+
+export function reminderEmail(env: Env, b: Booking, type: 'pickup' | 'return') {
+  const first = b.guest_name.split(' ')[0]
+  if (type === 'return') {
+    const body = section('', `<div style="font-size:15px;line-height:1.6">Please return the <b>${esc(b.vehicle_name)}</b> by <b>${esc(fmtDT(b.end_at))}</b> with the same fuel level.</div><div style="margin-top:14px">${button(`${env.SITE_URL}/b/${b.token}`, 'Need more time? Extend here', true)}</div>`)
+    return layout(env, { tag: b.ref, eyebrow: 'Return reminder', title: `Your scooter is due back soon, ${first}`, intro: '', body })
+  }
+  const what = b.kind === 'scooter' ? `your ${esc(b.vehicle_name)}` : esc(b.experience_name)
+  const body = section('', `<div style="font-size:15px;line-height:1.6">${b.kind === 'scooter' ? 'Pickup' : 'Hotel pickup'}: <b>${esc(fmtDT(b.start_at))}</b><br>${esc(b.pickup_location)}</div>` +
+    (b.kind === 'scooter' ? `<ul style="font-size:14px;line-height:1.8;padding-left:20px"><li>Passport</li><li>Driving licence and physical IDP</li><li>The QR code from your confirmation email</li></ul>` : '') +
+    `<div style="margin-top:10px">${button(`${env.SITE_URL}/b/${b.token}`, 'View booking', true)}</div>`)
+  return layout(env, { tag: b.ref, eyebrow: 'See you tomorrow', title: `Reminder: ${what}`, intro: '', body })
 }

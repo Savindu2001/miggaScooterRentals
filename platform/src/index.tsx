@@ -1,3 +1,5 @@
+import { withContact } from './lib/contact'
+import { cleanFiles } from './lib/files'
 import { Hono } from 'hono'
 import { csrf } from 'hono/csrf'
 import { HTTPException } from 'hono/http-exception'
@@ -7,12 +9,16 @@ import { endSession, hashPassword, loadUser, loginAllowed, recordFailedLogin, st
 import { GuestPage, Flash, Page } from './views/layout'
 import { int, isEmail, str } from './lib/util'
 import { bookingById } from './lib/bookings'
-import { reviewEmail, sendMail } from './lib/email'
+import { reminderEmail, reviewEmail, sendMail } from './lib/email'
+import { fromMin, nowLocal, toMin } from './lib/util'
 import publicRoutes from './routes/public'
 import bookingRoutes from './routes/booking'
 import staffRoutes from './routes/staff'
 import adminRoutes from './routes/admin'
 import driverRoutes from './routes/driver'
+import ownerRoutes from './routes/owner'
+import availabilityRoutes from './routes/availability'
+import eatRoutes from './routes/eat'
 
 const app = new Hono<AppEnv>()
 
@@ -20,7 +26,10 @@ const headers = secureHeaders({ crossOriginEmbedderPolicy: false, xFrameOptions:
 const fileHeaders = secureHeaders({ crossOriginEmbedderPolicy: false, xFrameOptions: 'SAMEORIGIN', referrerPolicy: 'strict-origin-when-cross-origin' })
 // Private files may be shown inside our own preview popup (PDFs), never on other sites.
 app.use('*', (c, next) => (c.req.path.startsWith('/files/') ? fileHeaders(c, next) : headers(c, next)))
-app.use('*', csrf()) // rejects cross-site form posts
+const csrfCheck = csrf()
+// Rejects cross-site form posts. PayHere's server-to-server notification is verified by its signature instead.
+app.use('*', (c, next) => (c.req.path === '/payhere/notify' ? next() : csrfCheck(c, next)))
+app.use('*', async (c, next) => { c.env = await withContact(c.env); await next() })
 app.use('*', loadUser)
 
 // ---------- auth ----------
@@ -53,7 +62,7 @@ app.post('/login', async (c) => {
     return c.redirect(`/login?next=${encodeURIComponent(next)}&error=${encodeURIComponent('Wrong email or password.')}`)
   }
   await startSession(c, u.id)
-  return c.redirect(next === '/staff' && u.role === 'admin' ? '/admin' : next)
+  return c.redirect(next === '/staff' && u.role === 'admin' ? '/admin' : u.role === 'safari' && !next.startsWith('/admin/') ? '/staff' : next)
 })
 
 app.post('/logout', (c) => {
@@ -103,6 +112,9 @@ app.route('/', bookingRoutes)
 app.route('/', staffRoutes)
 app.route('/', adminRoutes)
 app.route('/', driverRoutes)
+app.route('/', ownerRoutes)
+app.route('/', availabilityRoutes)
+app.route('/', eatRoutes)
 
 app.notFound((c) =>
   c.html(
@@ -129,6 +141,8 @@ app.onError((err, c) => {
 
 // ---------- daily jobs (cron) ----------
 async function daily(env: Env) {
+  env = await withContact(env)
+  await env.DB.prepare('DELETE FROM api_cache WHERE expires_at < ?').bind(Date.now()).run().catch(() => {})
   // 1. Review requests the day after a booking is completed.
   const { results } = await env.DB.prepare(
     "SELECT id FROM bookings WHERE status='completed' AND review_sent=0 AND COALESCE(actual_return_at, start_at) < datetime('now','+330 minutes','-12 hours') AND COALESCE(actual_return_at, start_at) > datetime('now','-10 days') LIMIT 50",
@@ -139,21 +153,42 @@ async function daily(env: Env) {
     await env.DB.prepare('UPDATE bookings SET review_sent=1 WHERE id=?').bind(b.id).run()
     await sendMail(env, b.email, 'How was your time with Migga?', reviewEmail(env, b))
   }
-  // 2. Delete guest documents after the retention period (privacy).
-  const days = int((await env.DB.prepare("SELECT value FROM settings WHERE key='retention_days'").first<{ value: string }>())?.value, 90) || 90
-  const { results: old } = await env.DB.prepare(
-    `SELECT d.id, d.r2_key FROM documents d JOIN bookings b ON b.id=d.booking_id
-     WHERE b.status IN ('completed','cancelled') AND COALESCE(b.end_at, b.start_at) < date('now', ?) LIMIT 500`,
-  ).bind(`-${days} days`).all<{ id: number; r2_key: string }>()
-  if (old.length) {
-    await env.BUCKET.delete(old.map((o) => o.r2_key))
-    await env.DB.batch(old.map((o) => env.DB.prepare('DELETE FROM documents WHERE id=?').bind(o.id)))
-  }
+  // 2. Free up R2: delete guest ID documents and inspection photos N days after the rental ended.
+  //    Kept: the signed agreement + signature (small, legal record), payment slips and expense receipts.
+  //    Staff can keep a booking's files longer with "Keep files" (damage claim / dispute).
+  const raw = (await env.DB.prepare("SELECT value FROM settings WHERE key='retention_days'").first<{ value: string }>())?.value
+  const days = raw == null || raw === '' ? 30 : Math.max(0, int(raw, 30))
+  await cleanFiles(env, days)
   // 3. Cancel scooter bookings that were never finished (no signature after 2 days).
   await env.DB.prepare("UPDATE bookings SET status='cancelled' WHERE kind='scooter' AND status='pending' AND created_at < datetime('now','-2 days')").run()
 }
 
+// ---------- hourly: reminder emails ----------
+async function hourly(env: Env) {
+  env = await withContact(env)
+  const now = nowLocal(env)
+  const in24 = fromMin(toMin(now) + 24 * 60), in3 = fromMin(toMin(now) + 3 * 60), in1 = fromMin(toMin(now) + 60)
+  const { results: pick } = await env.DB.prepare(
+    "SELECT id FROM bookings WHERE status='confirmed' AND kind IN ('scooter','experience') AND pickup_reminder_sent=0 AND start_at > ? AND start_at <= ? LIMIT 50",
+  ).bind(in1, in24).all<{ id: number }>()
+  for (const r of pick) {
+    const b = await bookingById(env.DB, r.id)
+    if (!b) continue
+    await env.DB.prepare('UPDATE bookings SET pickup_reminder_sent=1 WHERE id=?').bind(b.id).run()
+    await sendMail(env, b.email, `Reminder: ${b.kind === 'scooter' ? 'scooter pickup' : b.experience_name} ${b.ref}`, reminderEmail(env, b, 'pickup'))
+  }
+  const { results: ret } = await env.DB.prepare(
+    "SELECT id FROM bookings WHERE status='active' AND kind='scooter' AND return_reminder_sent=0 AND end_at > ? AND end_at <= ? LIMIT 50",
+  ).bind(now, in3).all<{ id: number }>()
+  for (const r of ret) {
+    const b = await bookingById(env.DB, r.id)
+    if (!b) continue
+    await env.DB.prepare('UPDATE bookings SET return_reminder_sent=1 WHERE id=?').bind(b.id).run()
+    await sendMail(env, b.email, `Return reminder ${b.ref}`, reminderEmail(env, b, 'return'))
+  }
+}
+
 export default {
   fetch: app.fetch,
-  scheduled: (_event: ScheduledEvent, env: Env, ctx: ExecutionContext) => ctx.waitUntil(daily(env)),
+  scheduled: (event: ScheduledEvent, env: Env, ctx: ExecutionContext) => ctx.waitUntil(event.cron === '15 * * * *' ? hourly(env) : daily(env)),
 }

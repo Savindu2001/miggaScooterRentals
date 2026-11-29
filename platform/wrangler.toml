@@ -11,7 +11,7 @@ directory = "./public"
 binding = "DB"
 database_name = "migga"
 # Run `npx wrangler d1 create migga` and paste the id here.
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "3ba9a4a5-9900-4e50-9d80-e0951ed5c5d3"
 migrations_dir = "migrations"
 
 [[r2_buckets]]
@@ -33,10 +33,13 @@ MAIL_FROM_NAME = "Migga Sri Lanka"
 # Feature switches: "on" shows it on the website, anything else hides it
 FEATURE_TAXI = "off"            # taxi pages, taxi booking, driver sign-up
 FEATURE_PERMIT_SERVICE = "off"  # "Migga arranges your AAC permit" option
+# PayHere online payments: set your merchant ID here and the secret with `npx wrangler secret put PAYHERE_MERCHANT_SECRET`
+PAYHERE_MERCHANT_ID = ""
+PAYHERE_SANDBOX = "1"           # "1" = test mode (sandbox.payhere.lk), "0" = live
 
 [observability]
 enabled = true
 
 # Daily at 09:00 Sri Lanka time: review emails, delete old guest documents, clean unfinished bookings
 [triggers]
-crons = ["30 3 * * *"]
+crons = ["30 3 * * *", "15 * * * *"]   # daily jobs + hourly reminders

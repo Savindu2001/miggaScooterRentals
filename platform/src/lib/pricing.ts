@@ -60,27 +60,84 @@ export function extraLine(e: ExtraRow, days: number, pax: number) {
   return { extra_id: e.id, name: e.name, qty, unit_price: e.price, total: e.price * qty }
 }
 
-/** Statuses that block a scooter. Unsigned (pending) bookings hold the scooter for 2 hours. */
-export const BLOCKING_SQL = `(status IN ('confirmed','active') OR (status = 'pending' AND created_at > datetime('now','-2 hours')))`
+/** Rules that make availability strict. Load once per request with availabilityRules(). */
+export type AvailRules = { now: string; buffer: number; hold: number }
 
-export async function vehicleIsFree(db: D1Database, vehicleId: number, start: string, end: string, ignoreBookingId = 0) {
-  const r = await db
-    .prepare(
-      `SELECT COUNT(*) AS n FROM bookings WHERE kind='scooter' AND vehicle_id = ?1 AND id != ?4 AND ${BLOCKING_SQL}
-       AND start_at < ?3 AND COALESCE(end_at, start_at) > ?2`,
-    )
-    .bind(vehicleId, start, end, ignoreBookingId)
-    .first<{ n: number }>()
-  return (r?.n ?? 0) === 0
+export async function availabilityRules(db: D1Database, now: string): Promise<AvailRules> {
+  const { results } = await db.prepare("SELECT key, value FROM settings WHERE key IN ('turnaround_min','hold_minutes')").all<{ key: string; value: string }>()
+  const s = Object.fromEntries(results.map((r) => [r.key, r.value]))
+  const n = (v: string | undefined, d: number) => (Number.isFinite(Number(v)) && v !== '' && v != null ? Math.max(0, Math.round(Number(v))) : d)
+  return { now, buffer: n(s.turnaround_min, 60), hold: n(s.hold_minutes, 60) }
 }
 
-/** Next time each vehicle becomes free after `from` (or null when free now). */
-export async function nextFree(db: D1Database, vehicleId: number, from: string): Promise<string | null> {
-  const r = await db
+/**
+ * SQL that is TRUE when a scooter is NOT available for [start, end).
+ * Blocks: confirmed and active rentals (+ turnaround buffer on both sides), active rentals that are overdue
+ * (blocked until they come back), unfinished online bookings for `hold` minutes, and admin-blocked periods.
+ * Parameters are numbered from `o + 1`: vehicle, start, end, ignore booking id, now, buffer, hold.
+ */
+export function conflictSql(o: number) {
+  const p = (i: number) => `?${o + i}`
+  return `(EXISTS (SELECT 1 FROM bookings x WHERE x.kind = 'scooter' AND x.vehicle_id = ${p(1)} AND x.id != ${p(4)}
+      AND (x.status IN ('confirmed','active') OR (x.status = 'pending' AND x.created_at > datetime('now', '-' || ${p(7)} || ' minutes')))
+      AND strftime('%Y-%m-%d %H:%M', x.start_at, '-' || ${p(6)} || ' minutes') < ${p(3)}
+      AND strftime('%Y-%m-%d %H:%M', CASE WHEN x.status = 'active' AND x.end_at < ${p(5)} THEN ${p(5)} ELSE x.end_at END, '+' || ${p(6)} || ' minutes') > ${p(2)})
+    OR EXISTS (SELECT 1 FROM vehicle_blocks k WHERE k.vehicle_id = ${p(1)} AND k.start_at < ${p(3)} AND k.end_at > ${p(2)})
+    OR NOT EXISTS (SELECT 1 FROM vehicles v WHERE v.id = ${p(1)} AND v.status = 'active'))`
+}
+export const conflictParams = (vehicleId: number, start: string, end: string, r: AvailRules, ignoreBookingId = 0) =>
+  [vehicleId, start, end, ignoreBookingId, r.now, r.buffer, r.hold]
+
+export async function vehicleIsFree(db: D1Database, vehicleId: number, start: string, end: string, r: AvailRules, ignoreBookingId = 0) {
+  const row = await db.prepare(`SELECT ${conflictSql(0)} AS busy`).bind(...conflictParams(vehicleId, start, end, r, ignoreBookingId)).first<{ busy: number }>()
+  return !row?.busy
+}
+
+/** Statuses that hold limited-stock extras. */
+export const holdSql = (alias: string, holdMin: number) =>
+  `(${alias}.status IN ('confirmed','active') OR (${alias}.status = 'pending' AND ${alias}.created_at > datetime('now','-${Math.max(0, Math.round(holdMin))} minutes')))`
+
+/** When the scooter is next free if it is busy right now (null = free now). */
+export async function nextFree(db: D1Database, vehicleId: number, r: AvailRules): Promise<string | null> {
+  const row = await db
     .prepare(
-      `SELECT MAX(end_at) AS until FROM bookings WHERE kind='scooter' AND vehicle_id=? AND ${BLOCKING_SQL} AND start_at <= ? AND end_at > ?`,
+      `SELECT MAX(CASE WHEN status = 'active' AND end_at < ?2 THEN ?2 ELSE end_at END) AS until FROM bookings
+       WHERE kind = 'scooter' AND vehicle_id = ?1 AND ${holdSql('bookings', r.hold)} AND start_at <= ?2 AND (end_at > ?2 OR status = 'active')`,
     )
-    .bind(vehicleId, from, from)
+    .bind(vehicleId, r.now)
     .first<{ until: string | null }>()
-  return r?.until ?? null
+  return row?.until ?? null
+}
+
+// ---------------- seasonal prices ----------------
+export type Season = { name: string; start_md: string; end_md: string; pct: number }
+
+/** Percent change for one date ('YYYY-MM-DD') from the active yearly seasons (first match wins). */
+export function seasonFor(date: string, seasons: Season[]): Season | null {
+  const md = date.slice(5, 10)
+  for (const s of seasons) {
+    const inside = s.start_md <= s.end_md ? md >= s.start_md && md <= s.end_md : md >= s.start_md || md <= s.end_md
+    if (inside) return s
+  }
+  return null
+}
+
+/** Scooter price for a rental: cheapest package, then adjusted day by day for seasons, rounded to LKR 100. */
+export function quoteScooter(v: Pick<Vehicle, 'rate_day' | 'rate_3day' | 'rate_week' | 'rate_month'>, start: string, end: string, seasons: Season[]) {
+  const days = rentalDays(start, end)
+  const base = bestPrice(v, days)
+  let sum = 0
+  const names = new Set<string>()
+  for (let i = 0; i < days; i++) {
+    const d = new Date((toMin(start) + i * 1440) * 60000).toISOString().slice(0, 10)
+    const s = seasonFor(d, seasons)
+    if (s && s.pct) { sum += s.pct; names.add(`${s.name} ${s.pct > 0 ? '+' : ''}${s.pct}%`) }
+  }
+  const avgPct = sum / days
+  const total = avgPct ? Math.round((base.total * (1 + avgPct / 100)) / 100) * 100 : base.total
+  return { days, total, base: base.total, breakdown: base.breakdown, season: [...names].join(', '), seasonAdj: total - base.total }
+}
+
+export async function activeSeasons(db: D1Database): Promise<Season[]> {
+  return (await db.prepare('SELECT name, start_md, end_md, pct FROM seasons WHERE active = 1 ORDER BY id').all<Season>()).results
 }

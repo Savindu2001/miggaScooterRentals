@@ -4,4 +4,5 @@ Disallow: /admin
 Disallow: /staff
 Disallow: /b/
 Disallow: /d/
+Disallow: /o/
 Sitemap: https://migga.lk/sitemap.xml

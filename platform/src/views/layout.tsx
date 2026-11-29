@@ -37,7 +37,7 @@ function Head(p: { env: Env; title: string; description?: string; path?: string;
       <link rel="preconnect" href="https://fonts.googleapis.com" />
       <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="" />
       <link rel="stylesheet" href={FONTS} />
-      <link rel="stylesheet" href="/css/app.css?v=4" />
+      <link rel="stylesheet" href="/css/app.css?v=24" />
       {p.jsonld && <script type="application/ld+json">{raw(JSON.stringify(p.jsonld).replace(/</g, '\\u003c'))}</script>}
     </head>
   )
@@ -66,6 +66,8 @@ export function Page(p: PageProps) {
           </div>
         </header>
         <main>{p.children}</main>
+        <script src="/js/site.js?v=1" defer></script>
+        <script src="/js/dp.js?v=1" defer></script>
         <footer class="site">
           <div class="wrap">
             <div>
@@ -107,22 +109,33 @@ export function GuestPage(p: { env: Env; title: string; children: Child; wide?: 
           </div>
         </header>
         <main class="wrap" style={`max-width:${p.wide ? 1000 : 720}px;padding-top:24px;padding-bottom:40px`}>{p.children}</main>
+        <script src="/js/dp.js?v=1" defer></script>
       </body>
     </html>
   )
 }
 
-const ADMIN_NAV: [string, string, boolean][] = [
-  ['/staff', 'Shop today', false],
-  ['/admin', 'Dashboard', true],
-  ['/admin/bookings', 'Bookings', false],
-  ['/admin/vehicles', 'Scooters & partners', true],
-  ['/admin/experiences', 'Safari & tours', true],
-  ['/admin/taxi', 'Taxi & drivers', true],
-  ['/admin/finance', 'Finance', true],
-  ['/admin/agreement', 'Agreement', true],
-  ['/admin/settings', 'Prices & settings', true],
-  ['/admin/users', 'Staff logins', true],
+type Role = 'admin' | 'staff' | 'safari'
+const ADMIN_NAV: [string, string, Role[]][] = [
+  ['/staff', 'Shop today', ['admin', 'staff']],
+  ['/staff', 'Safari today', ['safari']],
+  ['/admin', 'Dashboard', ['admin']],
+  ['/admin/bookings', 'Bookings', ['admin']],
+  ['/admin/bookings', 'Safari bookings', ['safari']],
+  ['/admin/vehicles', 'Scooters & partners', ['admin']],
+  ['/staff/calendar', 'Scooter calendar', ['admin', 'staff']],
+  ['/staff/tours-calendar', 'Safari & tours calendar', ['admin', 'staff']],
+  ['/staff/tours-calendar', 'Safari calendar', ['safari']],
+  ['/admin/experiences', 'Safari & tours', ['admin', 'safari']],
+  ['/admin/taxi', 'Taxi & drivers', ['admin']],
+  ['/admin/finance', 'Finance', ['admin']],
+  ['/admin/finance', 'Safari finance', ['safari']],
+  ['/admin/agreement', 'Agreement', ['admin']],
+  ['/admin/promos', 'Seasons & promos', ['admin']],
+  ['/admin/reviews', 'Reviews', ['admin']],
+  ['/admin/places', 'Places to eat', ['admin']],
+  ['/admin/settings', 'Prices & settings', ['admin']],
+  ['/admin/users', 'Staff logins', ['admin']],
 ]
 
 export function AdminPage(p: { env: Env; title: string; user: User; path: string; children: Child }) {
@@ -132,8 +145,13 @@ export function AdminPage(p: { env: Env; title: string; user: User; path: string
       <body>
         <div class="app">
           <nav class="side" aria-label="Admin">
-            <a class="brand" href="/staff"><img src="/img/logo.svg" alt="" width="36" height="30" />migga</a>
-            {ADMIN_NAV.filter(([, , adminOnly]) => !adminOnly || p.user.role === 'admin').map(([href, label]) => (
+            <div class="side-top">
+              <a class="brand" href="/staff"><img src="/img/logo.svg" alt="" width="36" height="30" />migga</a>
+              <label for="navt" class="btn ghost sm navbtn">Menu</label>
+            </div>
+            <input type="checkbox" id="navt" class="navt" aria-label="Show menu" />
+            <div class="side-links">
+            {ADMIN_NAV.filter(([, , roles]) => roles.includes(p.user.role)).map(([href, label]) => (
               <a href={href} class={p.path === href || (href !== '/admin' && href !== '/staff' && p.path.startsWith(href)) ? 'on' : ''}>
                 {label}
               </a>
@@ -142,6 +160,7 @@ export function AdminPage(p: { env: Env; title: string; user: User; path: string
             <form method="post" action="/logout">
               <button class="btn ghost sm" style="width:100%">Log out ({p.user.name})</button>
             </form>
+            </div>
           </nav>
           <div class="main">{p.children}</div>
         </div>
@@ -172,6 +191,7 @@ export function AdminPage(p: { env: Env; title: string; user: User; path: string
           <p class="qr-msg" id="qr-msg" role="status">Point the camera at the QR code</p>
         </div>
         <script src="/js/staff.js?v=3" defer></script>
+        <script src="/js/dp.js?v=1" defer></script>
       </body>
     </html>
   )

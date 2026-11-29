@@ -65,6 +65,21 @@ export const requireStaff: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next()
 }
 
+/** Pages a safari manager may open (everything else is admin-only under /admin). */
+export const SAFARI_ADMIN_PATHS = ['/admin/experiences', '/admin/bookings', '/admin/finance']
+export const isSafari = (u: User | null) => u?.role === 'safari'
+/** Safari managers only see safari / tour bookings. */
+export const canSeeBooking = (u: User, kind: string) => u.role !== 'safari' || kind === 'experience'
+
+export const requireAdminOrSafari: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const u = c.get('user')
+  if (!u) return c.redirect('/login?next=' + encodeURIComponent(new URL(c.req.url).pathname))
+  const path = new URL(c.req.url).pathname
+  if (u.role === 'admin' || (u.role === 'safari' && SAFARI_ADMIN_PATHS.some((p) => path === p || path.startsWith(p + '/') || path.startsWith(p + '.')))) return next()
+  if (u.role === 'safari' && path === '/admin') return c.redirect('/staff')
+  return c.text('Not allowed for your login', 403)
+}
+
 export const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
   const u = c.get('user')
   if (!u) return c.redirect('/login?next=' + encodeURIComponent(new URL(c.req.url).pathname))

@@ -28,3 +28,30 @@
     size(); window.addEventListener('resize', size)
   })
 })()
+
+// Read-before-sign: the confirm boxes and signature pad appear only after the end of the agreement was reached.
+;(function () {
+  var form = document.querySelector('[data-signform]'), end = document.querySelector('[data-adoc-end]'), box = document.querySelector('[data-adoc]'), bar = document.querySelector('[data-readbar]')
+  if (!form || !end || !box) return
+  if (/[?&]error=/.test(location.search)) return // came back with an error: keep everything open
+  form.classList.add('locked'); if (bar) bar.classList.add('on')
+  var fill = bar && bar.querySelector('b')
+  function scroller() { return box.scrollHeight > box.clientHeight + 4 && getComputedStyle(box).overflowY !== 'visible' }
+  function progress() {
+    var p
+    if (scroller()) p = box.scrollTop / Math.max(1, box.scrollHeight - box.clientHeight)
+    else { var r = box.getBoundingClientRect(); p = (window.innerHeight - r.top) / Math.max(1, r.height) }
+    if (fill) fill.style.width = Math.max(0, Math.min(100, p * 100)) + '%'
+    var er = end.getBoundingClientRect(), br = scroller() ? box.getBoundingClientRect() : { bottom: window.innerHeight }
+    if (er.top <= br.bottom + 2) unlock()
+  }
+  var done = false
+  function unlock() {
+    if (done) return; done = true
+    form.classList.remove('locked'); form.classList.add('unlocked'); if (bar) bar.classList.remove('on')
+    window.dispatchEvent(new Event('resize')) // size the signature pad now that it is visible
+    box.removeEventListener('scroll', progress); window.removeEventListener('scroll', progress)
+  }
+  box.addEventListener('scroll', progress, { passive: true }); window.addEventListener('scroll', progress, { passive: true })
+  progress()
+})()

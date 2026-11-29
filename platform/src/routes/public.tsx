@@ -1,9 +1,20 @@
 import { Hono } from 'hono'
 import type { AppEnv, Env } from '../lib/env'
 import { Page } from '../views/layout'
-import { bestPrice, nextFree, type Vehicle } from '../lib/pricing'
+import { availabilityRules, bestPrice, nextFree, type Vehicle } from '../lib/pricing'
 import { addDays, fmtDT, getSettings, lkr, nowLocal, permitServiceOn, randomToken, taxiOn, todayLocal, waLink } from '../lib/util'
 import { qrGif } from '../lib/qr'
+import { Carousel, parseGallery, type Slide } from '../views/carousel'
+import { HappyRiders } from '../views/riders'
+import { ReviewsStrip, loadReviews } from '../views/reviews'
+import { PlaceFeature, placeData, type Place } from '../views/placeCard'
+
+async function featuredEat(env: Env) {
+  const place = await env.DB.prepare("SELECT * FROM places WHERE active = 1 AND category = 'eat' ORDER BY sort, id LIMIT 1").first<Place>()
+  if (!place) return null
+  const { slides, g } = await placeData(env, place)
+  return <section class="block eat-block"><div class="wrap"><div class="eyebrow">Hungry after your ride?</div><PlaceFeature env={env} place={place} slides={slides} g={g} /></div></section>
+}
 
 const app = new Hono<AppEnv>()
 
@@ -17,6 +28,10 @@ const pairs = (s: string) => lines(s).map((l) => { const i = l.indexOf('|'); ret
 type Route = { id: number; destination: string; km: number; price_car: number; price_van: number }
 
 export const slugify = (s: string) => s.toLowerCase().replace(/\(.*?\)/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+function slidesOf(e: { photo: string; gallery: string }): Slide[] {
+  const g = parseGallery(e.gallery)
+  return e.photo && !g.some((s) => s.src === e.photo) ? [{ src: e.photo }, ...g] : g
+}
 const priceText = (n: number, per = '') => (n ? lkr(n) + per : 'Price on request')
 
 function org(env: Env) {
@@ -35,6 +50,7 @@ const place = { '@type': 'PostalAddress', addressLocality: 'Sigiriya', addressRe
 // ---------- Home ----------
 app.get('/', async (c) => {
   const env = c.env
+  const [reviews, eat] = await Promise.all([loadReviews(env, 'all'), featuredEat(env)])
   return c.html(
     <Page env={env} nav="home" path="/" title={`Migga Sigiriya · Scooter rental, jeep safari${taxiOn(env) ? ", village tours & taxi" : " & village tours"}`}
       description="Book scooters, Minneriya and Kaudulla jeep safaris and village tours in Sigiriya, Sri Lanka. Live availability, online booking, local team."
@@ -57,21 +73,13 @@ app.get('/', async (c) => {
         <div class="wrap grid">
           <a class="biz" href="/scooter-rental-sigiriya"><b>Scooter Rental</b>From LKR 3,500 per 24 hours, helmets included. Live availability.</a>
           <a class="biz" href="/jeep-safari"><b>Wild Jeep Safari</b>Minneriya, Kaudulla and Hurulu Eco Park, with a free breakfast pack on morning safaris.</a>
-          <a class="biz" href="/tours"><b>Village Tours & Activities</b>Village life around Sigiriya with local guides.</a>
+          <a class="biz" href="/tours"><b>Village Tours & Activities</b>Village tour, cookery class, lake boat ride and tuk tuk rides around Sigiriya.</a>
           {taxiOn(env) && <a class="biz" href="/taxi"><b>Migga Taxi</b>Fixed prices from Sigiriya to the airport, Kandy, Ella and more.</a>}
         </div>
       </section>
-      <section class="block" style="padding-top:0">
-        <div class="wrap">
-          <h2>Happy riders</h2>
-          <div class="gallery">
-            <img src="/img/riders-1.webp" alt="Guests on a Migga scooter in Sigiriya" loading="lazy" />
-            <img src="/img/sigiriya-road.webp" alt="Scooter on a jungle road near Sigiriya" loading="lazy" />
-            <img src="/img/scooter-sigiriya.webp" alt="Scooter with Sigiriya rock in the background" loading="lazy" />
-            <img src="/img/riders-2.webp" alt="Guests with helmets ready to ride" loading="lazy" />
-          </div>
-        </div>
-      </section>
+      <HappyRiders />
+      <ReviewsStrip env={env} data={reviews} />
+      {eat}
     </Page>,
   )
 })
@@ -80,6 +88,7 @@ app.get('/', async (c) => {
 const SCOOTER_FAQ: [string, string][] = [
   ['Is an International Driving Permit enough to ride a scooter in Sri Lanka?', 'No. You need your home licence with a motorcycle category, a physical International Driving Permit (1949 Convention) and a Sri Lankan recognition permit from the AAC or a DMT temporary licence. The AAC permit can be arranged at the AAC office in Colombo or at the airport counter before you travel to Sigiriya.'],
   ['How much does a scooter cost in Sigiriya?', 'From LKR 3,500 per 24 hours, with helmets and a rain poncho included. Longer rentals get the best package price automatically.'],
+  ['Is the scooter insured?', 'Our scooters have the third-party insurance required by Sri Lankan law. Full (comprehensive) insurance is not available, because insurance companies in Sri Lanka do not offer it for scooters rented to foreign riders. This means you pay yourself for any damage to or loss of the scooter and for your own injuries or medical costs. We strongly advise travel insurance that covers riding a scooter.'],
   ['Can I pay in cash?', 'Yes. You can pay at the shop in cash, by card or by bank transfer.'],
   ['How do I extend my rental?', 'Open the link in your booking email and request more days. If the scooter is free we confirm straight away.'],
   ['Do you deliver scooters to hotels?', 'Yes, we can deliver and collect in the Sigiriya area. Choose hotel delivery when you book.'],
@@ -87,9 +96,11 @@ const SCOOTER_FAQ: [string, string][] = [
 
 app.get('/scooter-rental-sigiriya', async (c) => {
   const env = c.env
+  const [reviews, s] = await Promise.all([loadReviews(env, 'scooter'), getSettings(env.DB)])
   const now = nowLocal(env)
   const { results: vs } = await env.DB.prepare("SELECT * FROM vehicles WHERE status='active' ORDER BY sort, id").all<Vehicle>()
-  const freeInfo = await Promise.all(vs.map((v) => nextFree(env.DB, v.id, now)))
+  const rules = await availabilityRules(env.DB, now)
+  const freeInfo = await Promise.all(vs.map((v) => nextFree(env.DB, v.id, rules)))
   const minDay = vs.length ? Math.min(...vs.map((v) => v.rate_day)) : 0
   const { results: extras } = await env.DB.prepare("SELECT name, price, per FROM extras WHERE active=1 AND applies_to IN ('scooter','all') ORDER BY sort").all<{ name: string; price: number; per: string }>()
   const start = addDays(todayLocal(env), 1) + 'T09:00'
@@ -113,15 +124,16 @@ app.get('/scooter-rental-sigiriya', async (c) => {
             <div class="eyebrow">Sigiriya · Sri Lanka</div>
             <h1>Scooter rental in Sigiriya, booked in two minutes</h1>
             <p class="lead">See live availability, upload your documents, sign the agreement online and just pick up your scooter. From {lkr(minDay)} per 24 hours, helmets included.</p>
-            <div class="pills"><span>Free helmets</span><span>Hotel delivery</span><span>Cash or card</span></div>
+            <div class="pills"><span>Free helmets</span>{s.delivery_enabled !== '0' && <span>Hotel delivery</span>}<span>Cash or card</span></div>
           </div>
           <form class="card stack" style="flex:1 1 360px;color:var(--ink)" method="get" action="/book/scooter">
             <h2 style="font-size:24px">Check availability</h2>
-            <div class="grid-2">
+            <div class="grid-2" data-dp="range" data-min={todayLocal(env)} data-open={s.shop_open || '07:00'} data-close={s.shop_close || '20:00'}>
               <label>Pickup<input type="datetime-local" name="start" value={start} required /></label>
               <label>Return<input type="datetime-local" name="end" value={end} required /></label>
             </div>
             <button class="btn">Show scooters & prices</button>
+            <a class="small" href="/availability" style="text-align:center">Or see all free dates for the next 2 weeks →</a>
           </form>
         </div>
       </section>
@@ -147,7 +159,7 @@ app.get('/scooter-rental-sigiriya', async (c) => {
             <article class="card dark">
               <h3>Extras</h3>
               <ul class="stack" style="list-style:none;padding:0;margin:0">
-                {extras.map((e) => (<li class="row between"><span>{e.name}</span><span style="color:#E9C98F">{e.price ? lkr(e.price) + (e.per === 'day' ? '/day' : '') : 'Free'}</span></li>))}
+                {extras.filter((e) => s.delivery_enabled !== '0' || !/delivery/i.test(e.name)).map((e) => (<li class="row between"><span>{e.name}</span><span style="color:#E9C98F">{e.price ? lkr(e.price) + (e.per === 'day' ? '/day' : '') : 'Free'}</span></li>))}
               </ul>
             </article>
           </div>
@@ -166,17 +178,20 @@ app.get('/scooter-rental-sigiriya', async (c) => {
           </div>
           <div>
             <h2 style="font-size:26px">Questions</h2>
-            {SCOOTER_FAQ.map(([q, a], i) => (<details open={i === 0}><summary>{q}</summary><p class="muted" style="margin:8px 0 0">{a}</p></details>))}
+            {SCOOTER_FAQ.filter(([q]) => s.delivery_enabled !== '0' || !/deliver/i.test(q)).map(([q, a], i) => (<details open={i === 0}><summary>{q}</summary><p class="muted" style="margin:8px 0 0">{a}</p></details>))}
           </div>
         </div>
       </section>
+      <ReviewsStrip env={env} data={reviews} title="Riders love Migga" />
     </Page>,
   )
 })
 
 // ---------- Safari & tours ----------
+const hasPickup = (e: { category: string; includes: string }) => e.category === 'safari' || /pickup/i.test(e.includes)
 async function experienceList(c: any, cats: string[], nav: 'safari' | 'tours', path: string, title: string, h1: string, intro: string, desc: string) {
   const env: Env = c.env
+  const [reviews, eat] = await Promise.all([loadReviews(env, nav === 'safari' ? 'safari' : 'tours'), nav === 'tours' ? featuredEat(env) : Promise.resolve(null)])
   const { results } = await env.DB.prepare(`SELECT * FROM experiences WHERE active=1 AND category IN (${cats.map(() => '?').join(',')}) ORDER BY sort, id`).bind(...cats).all<Experience>()
   const jsonld = results.map((e) => ({
     '@context': 'https://schema.org', '@type': 'TouristTrip', name: e.name, description: e.summary, url: `${env.SITE_URL}/experiences/${e.slug}`,
@@ -190,17 +205,19 @@ async function experienceList(c: any, cats: string[], nav: 'safari' | 'tours', p
         <div class="wrap grid">
           {results.map((e) => (
             <article class="card stack">
-              {e.photo && <img class="cover" src={e.photo} alt={e.name} loading="lazy" style="margin:0" />}
+              <Carousel slides={slidesOf(e).slice(0, 5)} alt={e.name} small interval={5500} />
               <h3 style="margin:0">{e.name}</h3>
               <p class="muted small" style="margin:0">{e.summary}</p>
               <ul class="small" style="margin:0;padding-left:18px">{e.includes.split('\n').filter(Boolean).map((i) => <li>{i}</li>)}</ul>
-              <div class="row between"><b>{priceText(e.price, e.price_per === 'person' ? ' per person' : ' per jeep')}</b><span class="small muted">Starts {e.slots.split(',').join(' or ')}</span></div>
+              <div class="row between"><b>{priceText(e.price, e.price_per === 'person' ? ' per person' : e.category === 'safari' ? ' per jeep' : ' per group')}</b><span class="small muted">{hasPickup(e) ? 'Pickup' : 'Starts'} {e.slots.split(',').join(' or ')}</span></div>
               <div class="row"><a class="btn dark" href={`/experiences/${e.slug}`}>See details</a><a class="btn ghost" href={`/experiences/${e.slug}#book`}>Book</a></div>
             </article>
           ))}
           {!results.length && <p>New experiences coming soon. <a href={waLink(env.WHATSAPP)}>Ask us on WhatsApp</a>.</p>}
         </div>
       </section>
+      {eat}
+      <ReviewsStrip env={env} data={reviews} />
     </Page>,
   )
 }
@@ -211,7 +228,7 @@ app.get('/jeep-safari', (c) =>
     'Book a private jeep safari from Sigiriya to Minneriya, Kaudulla or Hurulu Eco Park. Hotel pickup, morning and afternoon safaris, free breakfast pack.'))
 app.get('/tours', (c) =>
   experienceList(c, ['tour', 'activity'], 'tours', '/tours', 'Sigiriya Village Tours & Activities · Migga',
-    'Village tours & activities', 'Meet village life around Sigiriya with local guides.', 'Book village tours and local activities in Sigiriya, Sri Lanka with Migga.'))
+    'Village tours & activities', 'Village tours, a Sri Lankan cookery class, lake boat rides and tuk tuk rides around Sigiriya, with local hosts.', 'Book a Sigiriya village tour, Sri Lankan cookery class, village lake boat ride or tuk tuk ride around Sigiriya with Migga.'))
 
 app.get('/experiences/:slug', async (c) => {
   const env = c.env
@@ -223,13 +240,13 @@ app.get('/experiences/:slug', async (c) => {
   const err = c.req.query('error')
   const isSafari = e.category === 'safari'
   const faq = pairs(e.faq)
-  const gallery = pairs(e.gallery)
+  const slides = slidesOf(e)
   const steps = pairs(e.itinerary)
-  const per = e.price_per === 'person' ? ' per person' : ' per jeep'
+  const per = e.price_per === 'person' ? ' per person' : isSafari ? ' per jeep' : ' per group'
   const url = `${env.SITE_URL}/experiences/${e.slug}`
   const jsonld: object[] = [{
     '@context': 'https://schema.org', '@type': 'TouristTrip', name: e.name, description: e.summary, url,
-    image: [e.photo, ...gallery.map(([u]) => u)].filter(Boolean).map((u) => (u.startsWith('http') ? u : env.SITE_URL + u)),
+    image: slides.map((s) => (s.src.startsWith('http') ? s.src : env.SITE_URL + s.src)),
     touristType: isSafari ? 'Wildlife' : 'Culture',
     itinerary: steps.length ? { '@type': 'ItemList', itemListElement: steps.map(([t, d], i) => ({ '@type': 'ListItem', position: i + 1, name: t, description: d })) } : undefined,
     provider: { '@type': 'TravelAgency', name: isSafari ? 'Migga Wild Jeep Safari' : 'Migga', telephone: '+' + env.WHATSAPP, address: place },
@@ -253,12 +270,12 @@ app.get('/experiences/:slug', async (c) => {
             <p class="lead">{e.summary}</p>
             <div class="pills">
               {e.duration && <span>{e.duration}</span>}
-              <span>Starts {e.slots.split(',').map((x) => x.trim()).join(' or ')}</span>
-              <span>Hotel pickup</span>
+              <span>{hasPickup(e) ? 'Pickup' : 'Starts'} {e.slots.split(',').map((x) => x.trim()).join(' or ')}</span>
+              {hasPickup(e) && <span>Hotel pickup</span>}
               {isSafari && <span>Private jeep, up to {e.max_pax} people</span>}
             </div>
           </div>
-          {e.photo && <div class="media"><img src={e.photo} alt={e.name} width="680" height="510" fetchpriority="high" /></div>}
+          {slides.length > 0 && <div class="media"><Carousel slides={slides} alt={e.name} eager /></div>}
         </div>
       </section>
       <section class="block">
@@ -267,7 +284,7 @@ app.get('/experiences/:slug', async (c) => {
             {lines(e.highlights).length > 0 && (
               <div><h2>Highlights</h2><ul class="ticks">{lines(e.highlights).map((h) => <li>{h}</li>)}</ul></div>
             )}
-            {e.description && <div><h2>About this {isSafari ? 'safari' : 'tour'}</h2>{e.description.split('\n').filter(Boolean).map((p) => <p>{p}</p>)}</div>}
+            {e.description && <div><h2>About this {isSafari ? 'safari' : e.category === 'activity' ? 'activity' : 'tour'}</h2>{e.description.split('\n').filter(Boolean).map((p) => <p>{p}</p>)}</div>}
             {e.best_time && <div class="card" style="background:var(--warm);border:0"><h2 style="font-size:22px">Best time to go</h2><p style="margin:0">{e.best_time}</p></div>}
             {steps.length > 0 && (
               <div><h2>How the day goes</h2>
@@ -279,11 +296,6 @@ app.get('/experiences/:slug', async (c) => {
               {lines(e.excludes).length > 0 && <div><h3>Not included</h3><ul class="crosses">{lines(e.excludes).map((i) => <li>{i}</li>)}</ul></div>}
               {lines(e.bring).length > 0 && <div><h3>What to bring</h3><ul>{lines(e.bring).map((i) => <li>{i}</li>)}</ul></div>}
             </div>
-            {gallery.length > 0 && (
-              <div><h2>Photos</h2>
-                <div class="gallery">{gallery.map(([u, credit]) => <figure style="margin:0"><img src={u} alt={e.name} loading="lazy" />{credit && <figcaption class="tiny muted">{credit}</figcaption>}</figure>)}</div>
-              </div>
-            )}
             {faq.length > 0 && (
               <div><h2>Questions</h2>{faq.map(([q, a], i) => <details open={i === 0}><summary>{q}</summary><p class="muted" style="margin:8px 0 0">{a}</p></details>)}</div>
             )}
@@ -293,15 +305,16 @@ app.get('/experiences/:slug', async (c) => {
               <div><b style="font-family:var(--head);font-size:26px">{e.price ? lkr(e.price) : 'Price on request'}</b>{e.price > 0 && <span class="muted">{per}</span>}</div>
               {err && <div class="notice bad">{err}</div>}
               <div class="grid-2">
-                <label>Date<input type="date" name="date" min={todayLocal(env)} value={tomorrow} required /></label>
-                <label>Start time<select name="slot">{e.slots.split(',').map((x) => <option>{x.trim()}</option>)}</select></label>
+                <div data-dp="date" data-label="Date"><label>Date<input type="date" name="date" min={todayLocal(env)} value={tomorrow} required /></label></div>
+                <label>{hasPickup(e) ? 'Pickup time' : 'Start time'}<select name="slot">{e.slots.split(',').map((x) => <option>{x.trim()}</option>)}</select></label>
                 <label>People<input type="number" name="pax" min="1" max={e.max_pax} value="2" required /></label>
-                <label>Pickup hotel<input name="pickup_location" placeholder="Hotel in Sigiriya" required /></label>
+                <label>{hasPickup(e) ? 'Pickup hotel' : 'Your hotel'}<input name="pickup_location" placeholder="Hotel in Sigiriya" required /></label>
               </div>
               {extras.length > 0 && <fieldset><legend>Extras</legend>{extras.map((x) => (<label class="check"><input type="checkbox" name="extras" value={String(x.id)} /> {x.name} {x.price ? `(${lkr(x.price)}${x.per === 'person' ? ' per person' : ''})` : '(free)'}</label>))}</fieldset>}
               <label>Full name<input name="guest_name" autocomplete="name" required maxlength={120} /></label>
               <label>Email<input type="email" name="email" autocomplete="email" required /></label>
               <label>Phone / WhatsApp<input type="tel" name="phone" autocomplete="tel" required /></label>
+              <label>Promo code (optional)<input name="promo" maxlength={30} style="text-transform:uppercase" /></label>
               <label>Notes (optional)<textarea name="notes" maxlength={1000} style="min-height:70px"></textarea></label>
               <button class="btn big">Book now · pay on the day</button>
               <p class="tiny muted" style="margin:0">Pay in cash, or by card (+ card service fee), on the day. Free cancellation up to 24 hours before.</p>
@@ -458,7 +471,7 @@ app.get('/sitemap.xml', async (c) => {
   const env = c.env
   const routes = await taxiData(env)
   const { results: ex } = await env.DB.prepare('SELECT slug FROM experiences WHERE active=1').all<{ slug: string }>()
-  const paths = ['/', '/scooter-rental-sigiriya', '/jeep-safari', '/tours', ...ex.map((e) => `/experiences/${e.slug}`),
+  const paths = ['/', '/scooter-rental-sigiriya', '/availability', '/eat/fresco-flavours-sigiriya', '/jeep-safari', '/tours', ...ex.map((e) => `/experiences/${e.slug}`),
     ...(taxiOn(env) ? ['/taxi', '/drivers/join', ...routes.map((r) => `/taxi/sigiriya-to-${slugify(r.destination)}`)] : [])]
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${paths.map((p) => `<url><loc>${env.SITE_URL}${p}</loc></url>`).join('')}</urlset>`
   return c.body(xml, 200, { 'Content-Type': 'application/xml' })

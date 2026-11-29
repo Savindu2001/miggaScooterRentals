@@ -10,8 +10,9 @@ export type Booking = {
   pax: number; pickup_location: string; destination: string; vehicle_type: string; driver_id: number | null
   commission: number; driver_status: string
   rental_price: number; extras_total: number; total: number; deposit: number; cost: number; payment_pref: string
-  agreement_version_id: number | null; agreement_text: string | null; signature_key: string | null; signed_at: string | null; signed_ip: string | null
+  agreement_version_id: number | null; agreement_text: string | null; signature_key: string | null; signed_at: string | null; signed_ip: string | null; agreement_pdf_key?: string
   notes: string; staff_notes: string; review_sent: number; created_at: string
+  licence_expiry: string; idp_expiry: string; promo_code: string; discount: number; pickup_reminder_sent: number; return_reminder_sent: number
   // joined
   vehicle_name?: string; plate?: string; experience_name?: string; experience_category?: string; experience_includes?: string
   driver_name?: string; driver_phone?: string
@@ -55,6 +56,7 @@ const PERMIT: Record<string, string> = {
   have: 'Renter has an AAC / DMT permit',
   arrange: 'Migga arranges the AAC permit',
   airport: 'Renter will get the permit at the airport',
+  valid: 'Own licence valid in Sri Lanka (checked at pickup)',
 }
 export const permitLabel = (b: Booking) => (PERMIT[b.permit_option] || '—') + (b.permit_no ? ` (${b.permit_no})` : '')
 

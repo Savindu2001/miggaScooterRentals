@@ -8,3 +8,5 @@ GMAIL_USER=bookings@example.com
 GMAIL_APP_PASSWORD=xxxx xxxx xxxx xxxx
 # Where booking alerts go
 ADMIN_NOTIFY_EMAIL=owner@example.com
+# PayHere merchant secret (Merchant Portal > Settings > Domains & Credentials)
+PAYHERE_MERCHANT_SECRET=
