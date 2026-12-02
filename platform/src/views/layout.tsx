@@ -37,7 +37,7 @@ function Head(p: { env: Env; title: string; description?: string; path?: string;
       <link rel="preconnect" href="https://fonts.googleapis.com" />
       <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="" />
       <link rel="stylesheet" href={FONTS} />
-      <link rel="stylesheet" href="/css/app.css?v=24" />
+      <link rel="stylesheet" href="/css/app.css?v=27" />
       {p.jsonld && <script type="application/ld+json">{raw(JSON.stringify(p.jsonld).replace(/</g, '\\u003c'))}</script>}
     </head>
   )
@@ -67,27 +67,58 @@ export function Page(p: PageProps) {
         </header>
         <main>{p.children}</main>
         <script src="/js/site.js?v=1" defer></script>
-        <script src="/js/dp.js?v=1" defer></script>
+        <script src="/js/dp.js?v=2" defer></script>
         <footer class="site">
-          <div class="wrap">
+          <svg class="ft-rock" viewBox="0 0 1440 90" preserveAspectRatio="none" aria-hidden="true"><path d="M0 90V62c120-6 230-4 330 2 60 4 90-2 120-14l40-30c18-12 40-16 70-16h90c26 0 44 6 56 20l34 38c22 10 70 12 150 6 190-14 360-14 550 4v18z" /></svg>
+          <div class="wrap"><div class="ft-cta">
             <div>
-              <a class="brand" href="/"><img src="/img/logo.svg" alt="" width="40" height="34" />migga</a>
-              <p class="mt">Scooter rental, jeep safaris and village tours from Sigiriya, Sri Lanka.</p>
+              <b class="ft-cta-t">Ready to explore Sigiriya?</b>
+              <span>Book online in 3 minutes, or message us on WhatsApp.</span>
             </div>
-            <div class="stack">
-              <b>Book</b>
-              <a href="/scooter-rental-sigiriya">Scooter rental Sigiriya</a>
-              <a href="/jeep-safari">Minneriya, Kaudulla & Eco Park safari</a>
+            <div class="row">
+              <a class="btn" href="/book/scooter">Book a scooter</a>
+              <a class="btn ft-ghost" href="/availability">See free dates</a>
+            </div>
+          </div></div>
+          <div class="wrap ft-main">
+            <div class="ft-brand">
+              <a class="brand" href="/" aria-label="Migga home">
+                <svg viewBox="0 0 48 40" width="40" height="34" aria-hidden="true"><circle cx="24" cy="9" r="6" fill="#E09A2B"/><path d="M5 36 L13 12 L24 28 L35 12 L43 36" fill="none" stroke="#F5F1E8" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 36 L13 12 L24 28 L35 12 L43 36" fill="none" stroke="#17241C" stroke-width="1.2" stroke-dasharray="2.5 2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                migga
+              </a>
+              <p>Scooter rental, jeep safaris, village tours and good food in Sigiriya, Sri Lanka.</p>
+              <div class="ft-social">
+                <a href={waLink(env.WHATSAPP)} aria-label="WhatsApp"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1.3-3.9A8 8 0 1 1 8 19z"/><path d="M9 9.5c.3 2 2.5 4.2 4.5 4.5l1.3-1.2 2 .9-.4 1.6c-3.5.6-8.2-4-7.6-7.6l1.6-.4.9 2z"/></svg></a>
+                {env.INSTAGRAM_URL && <a href={env.INSTAGRAM_URL} rel="me" aria-label="Instagram"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg></a>}
+                {env.FACEBOOK_URL && <a href={env.FACEBOOK_URL} rel="me" aria-label="Facebook"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="currentColor"><path d="M14 8h3V4h-3c-2.8 0-4.5 1.8-4.5 4.6V11H7v4h2.5v6h4v-6H16l.6-4h-3.1V9c0-.6.4-1 1-1z"/></svg></a>}
+              </div>
+            </div>
+            <nav class="ft-col" aria-label="Explore">
+              <b>Explore</b>
+              <a href="/scooter-rental-sigiriya">Scooter rental</a>
+              <a href="/jeep-safari">Jeep safari</a>
               <a href="/tours">Village tours & activities</a>
+              <a href="/eat/fresco-flavours-sigiriya">Where to eat</a>
               {taxiOn(env) && <a href="/taxi">Taxi from Sigiriya</a>}
-            </div>
-            <div class="stack">
-              <b>Contact</b>
-              <a href={waLink(env.WHATSAPP)}>WhatsApp {env.BUSINESS_PHONE}</a>
-              {env.FACEBOOK_URL && <a href={env.FACEBOOK_URL} rel="me">Facebook</a>}
-              {env.INSTAGRAM_URL && <a href={env.INSTAGRAM_URL} rel="me">Instagram</a>}
+            </nav>
+            <nav class="ft-col" aria-label="Plan your trip">
+              <b>Plan</b>
+              <a href="/book/scooter">Book a scooter</a>
+              <a href="/availability">Free dates</a>
+              <a href="/scooter-rental-sigiriya#faq">Licence & questions</a>
               {taxiOn(env) && <a href="/drivers/join">Drive with Migga</a>}
+            </nav>
+            <div class="ft-col">
+              <b>Visit us</b>
+              <a href="https://www.google.com/maps/place/?q=place_id:ChIJc--oCQCh_DoREMRU7ZEQpvk" target="_blank" rel="noopener">Hotel Junction, Sigiriya<br />Sri Lanka</a>
+              <a href={waLink(env.WHATSAPP)}>WhatsApp {env.BUSINESS_PHONE}</a>
+              <a href={`tel:+94${env.BUSINESS_PHONE.replace(/\D/g, '').replace(/^0/, '')}`}>Call us</a>
+              <span class="ft-open"><i aria-hidden="true"></i>Open every day</span>
             </div>
+          </div>
+          <div class="wrap ft-bottom">
+            <span>© {new Date().getFullYear()} Migga · Sigiriya, Sri Lanka</span>
+            <span>Made with care in Sigiriya</span>
           </div>
         </footer>
       </body>
@@ -109,7 +140,7 @@ export function GuestPage(p: { env: Env; title: string; children: Child; wide?: 
           </div>
         </header>
         <main class="wrap" style={`max-width:${p.wide ? 1000 : 720}px;padding-top:24px;padding-bottom:40px`}>{p.children}</main>
-        <script src="/js/dp.js?v=1" defer></script>
+        <script src="/js/dp.js?v=2" defer></script>
       </body>
     </html>
   )
@@ -191,7 +222,7 @@ export function AdminPage(p: { env: Env; title: string; user: User; path: string
           <p class="qr-msg" id="qr-msg" role="status">Point the camera at the QR code</p>
         </div>
         <script src="/js/staff.js?v=3" defer></script>
-        <script src="/js/dp.js?v=1" defer></script>
+        <script src="/js/dp.js?v=2" defer></script>
       </body>
     </html>
   )

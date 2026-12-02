@@ -104,7 +104,7 @@ app.get('/scooter-rental-sigiriya', async (c) => {
   const minDay = vs.length ? Math.min(...vs.map((v) => v.rate_day)) : 0
   const { results: extras } = await env.DB.prepare("SELECT name, price, per FROM extras WHERE active=1 AND applies_to IN ('scooter','all') ORDER BY sort").all<{ name: string; price: number; per: string }>()
   const start = addDays(todayLocal(env), 1) + 'T09:00'
-  const end = addDays(todayLocal(env), 4) + 'T09:00'
+  const end = addDays(todayLocal(env), 2) + 'T09:00'
   const jsonld = [
     {
       '@context': 'https://schema.org', '@type': 'AutoRental', name: 'Migga Scooter Rental', url: env.SITE_URL + '/scooter-rental-sigiriya',
@@ -177,7 +177,7 @@ app.get('/scooter-rental-sigiriya', async (c) => {
             </ul>
           </div>
           <div>
-            <h2 style="font-size:26px">Questions</h2>
+            <h2 id="faq" style="font-size:26px;scroll-margin-top:80px">Questions</h2>
             {SCOOTER_FAQ.filter(([q]) => s.delivery_enabled !== '0' || !/deliver/i.test(q)).map(([q, a], i) => (<details open={i === 0}><summary>{q}</summary><p class="muted" style="margin:8px 0 0">{a}</p></details>))}
           </div>
         </div>
@@ -192,6 +192,7 @@ const hasPickup = (e: { category: string; includes: string }) => e.category === 
 async function experienceList(c: any, cats: string[], nav: 'safari' | 'tours', path: string, title: string, h1: string, intro: string, desc: string) {
   const env: Env = c.env
   const [reviews, eat] = await Promise.all([loadReviews(env, nav === 'safari' ? 'safari' : 'tours'), nav === 'tours' ? featuredEat(env) : Promise.resolve(null)])
+  const rvTitle = nav === 'safari' ? 'Safari guests love Migga' : undefined
   const { results } = await env.DB.prepare(`SELECT * FROM experiences WHERE active=1 AND category IN (${cats.map(() => '?').join(',')}) ORDER BY sort, id`).bind(...cats).all<Experience>()
   const jsonld = results.map((e) => ({
     '@context': 'https://schema.org', '@type': 'TouristTrip', name: e.name, description: e.summary, url: `${env.SITE_URL}/experiences/${e.slug}`,
@@ -217,7 +218,7 @@ async function experienceList(c: any, cats: string[], nav: 'safari' | 'tours', p
         </div>
       </section>
       {eat}
-      <ReviewsStrip env={env} data={reviews} />
+      <ReviewsStrip env={env} data={reviews} title={rvTitle} />
     </Page>,
   )
 }
@@ -239,6 +240,7 @@ app.get('/experiences/:slug', async (c) => {
   const tomorrow = addDays(todayLocal(env), 1)
   const err = c.req.query('error')
   const isSafari = e.category === 'safari'
+  const reviews = isSafari ? await loadReviews(env, 'safari') : null
   const faq = pairs(e.faq)
   const slides = slidesOf(e)
   const steps = pairs(e.itinerary)
@@ -335,6 +337,7 @@ app.get('/experiences/:slug', async (c) => {
           </div>
         </section>
       )}
+      {reviews && reviews.reviews.length > 0 && <ReviewsStrip env={env} data={reviews} title="What safari guests say" />}
     </Page>,
   )
 })
@@ -358,7 +361,7 @@ function TaxiForm(p: { routes: Route[]; selected?: number; env: Env; error?: str
       </label>
       <label>Other destination<input name="destination_other" placeholder="Only if not in the list" /></label>
       <div class="grid-2">
-        <label>Date & time<input type="datetime-local" name="start" required /></label>
+        <div data-dp="datetime" data-label="Date & time" data-min={todayLocal(p.env)}><label>Date & time<input type="datetime-local" name="start" required /></label></div>
         <label>Passengers<input type="number" name="pax" min="1" max="14" value="2" required /></label>
         <label>Vehicle<select name="vehicle_type"><option value="car">Car (1–3)</option><option value="van">Van (4–10)</option><option value="tuk">Tuk-tuk (short trips)</option></select></label>
       </div>

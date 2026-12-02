@@ -23,7 +23,7 @@
     form.querySelector('.bk-what').textContent = what.join(' · ')
     // licence choice: IDP optional when the own licence is valid in Sri Lanka
     var valid = pm && pm.value === 'valid'
-    form.querySelectorAll('[data-idp] input').forEach(function (i) { i.required = !valid })
+    form.querySelectorAll('[data-idp] input').forEach(function (i) { if (i.dataset.dpReq != null) i.dataset.dpReq = valid ? '0' : '1'; else i.required = !valid })
     form.querySelectorAll('[data-idp]').forEach(function (l) { l.classList.toggle('opt-field', valid) })
     var note = form.querySelector('[data-idp-note]'); if (note) note.hidden = !valid
   }

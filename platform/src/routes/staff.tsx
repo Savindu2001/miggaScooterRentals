@@ -79,9 +79,9 @@ app.get('/staff', async (c) => {
               const overdue = isReturn && b.end_at && b.end_at < now
               return (
                 <tr>
-                  <td data-label="Time">{isReturn ? `Return ${fmtDT(b.end_at).split(', ')[1] || ''}` : fmtDT(b.start_at).split(', ')[1] || fmtDT(b.start_at)}<br /><span class="tiny muted">{(isReturn ? b.end_at : b.start_at)?.slice(0, 10)}</span></td>
+                  <td data-label="Time"><span>{isReturn ? `Return ${fmtDT(b.end_at).split(', ')[1] || ''}` : fmtDT(b.start_at).split(', ')[1] || fmtDT(b.start_at)}<br /><span class="tiny muted">{(isReturn ? b.end_at : b.start_at)?.slice(0, 10)}</span></span></td>
                   <td data-label="Type">{KIND_LABEL[b.kind]}</td>
-                  <td data-label="Guest">{b.guest_name}<br /><span class="tiny muted">{b.ref}</span></td>
+                  <td data-label="Guest"><span>{b.guest_name}<br /><span class="tiny muted">{b.ref}</span></span></td>
                   <td data-label="What">{b.kind === 'scooter' ? b.vehicle_name : b.kind === 'experience' ? b.experience_name : `→ ${b.destination}`}</td>
                   <td data-label="Status"><span class={`badge ${overdue ? 'bad' : b.status === 'pending' ? 'warn' : 'ok'}`}>{overdue ? 'Late return' : STATUS_LABEL[b.status]}</span></td>
                   <td><a class="btn sm dark" href={`/staff/booking/${b.ref}`}>Open</a></td>
@@ -431,7 +431,7 @@ app.get('/staff/calendar', async (c) => {
     <AdminPage env={env} user={user} path="/staff/calendar" title="Scooter calendar">
       <div class="row between"><h1 style="font-size:28px;margin:0">Scooter calendar</h1>
         <div class="row"><a class="btn ghost sm" href={`/staff/calendar?from=${addDays(from, -7)}`}>‹ Week</a><a class="btn ghost sm" href="/staff/calendar">Today</a><a class="btn ghost sm" href={`/staff/calendar?from=${addDays(from, 7)}`}>Week ›</a>
-          <form method="get" action="/staff/calendar" class="row" style="gap:6px"><input type="date" name="from" value={from} aria-label="Jump to date" style="width:150px" onchange="this.form.submit()" /></form></div></div>
+          <form method="get" action="/staff/calendar" class="row" style="gap:6px"><div data-dp="date" data-dp-compact data-dp-submit data-label="Jump to date" style="min-width:170px"><input type="date" name="from" value={from} aria-label="Jump to date" required /></div></form></div></div>
       <Flash msg={c.req.query('ok')} /><Flash msg={c.req.query('error')} kind="bad" />
       <p class="tiny muted" style="margin:0">A {rules.buffer}-minute gap is kept between rentals. Late returns stay blocked until the scooter comes back.</p>
       <div class="tl-legend small"><span><i class="bk"></i>Booked</span><span><i class="pend"></i>Waiting for documents</span><span><i class="late"></i>Late return</span><span><i class="blk"></i>Blocked</span><span class="muted">Tap an empty day to book it</span></div>

@@ -12,8 +12,17 @@ export async function placeIds(env: Env): Promise<string[]> {
 /** Google reviews (live, cached) + reviews added in the admin. */
 export async function loadReviews(env: Env, business: 'scooter' | 'safari' | 'tours' | 'all' = 'all', ids?: string[]) {
   const s = await getSettings(env.DB)
-  const fallback = { rating: Number(s.google_rating) || 0, count: Number(s.google_review_count) || 0 }
-  ids = ids || (await placeIds(env))
+  const safariId = String(s.safari_place_id || '').trim()
+  const isSafari = business === 'safari'
+  const fallback = isSafari
+    ? { rating: Number(s.safari_rating) || 0, count: Number(s.safari_review_count) || 0 }
+    : { rating: Number(s.google_rating) || 0, count: Number(s.google_review_count) || 0 }
+  if (!ids) {
+    const all = await placeIds(env)
+    // Safari pages show only the safari listing; scooter pages leave it out.
+    ids = isSafari ? (safariId ? [safariId] : []) : business === 'scooter' ? all.filter((x) => x !== safariId) : all
+  }
+  const readLink = isSafari && /^https:\/\//.test(String(s.safari_review_link || '')) ? String(s.safari_review_link) : ''
   const places = (await Promise.all(ids.map((id) => getPlace(env, id)))).filter(Boolean) as GPlace[]
   const g: ShownReview[] = places.flatMap((p) => p.reviews.map((r) => ({ ...r, source: 'Google' })))
     .sort((a: any, b: any) => String(b.time).localeCompare(String(a.time)))
@@ -23,7 +32,7 @@ export async function loadReviews(env: Env, business: 'scooter' | 'safari' | 'to
   const seen = new Set(g.map((r) => r.author.toLowerCase() + r.text.slice(0, 30)))
   const own: ShownReview[] = results.filter((r) => !seen.has(String(r.author).toLowerCase() + String(r.text).slice(0, 30)))
     .map((r) => ({ author: r.author, authorUrl: r.link, rating: r.rating, text: r.text, when: r.review_date, source: r.source }))
-  return { ids, places, reviews: [...g, ...own], fallback }
+  return { ids, places, reviews: [...g, ...own], fallback, readLink }
 }
 
 const Stars = (p: { n: number }) => <span class="stars" aria-label={`${p.n} out of 5 stars`}>{'★★★★★'.slice(0, Math.round(p.n))}<span class="off">{'★★★★★'.slice(Math.round(p.n))}</span></span>
@@ -48,7 +57,9 @@ export function ReviewsStrip(p: { env: Env; data: Awaited<ReturnType<typeof load
   const { places, reviews, ids } = p.data
   if (!reviews.length && !ids.length) return null
   const half = Math.ceil(reviews.length / 2)
-  const rows = reviews.length >= 8 ? [reviews.slice(0, half), reviews.slice(half)] : [reviews]
+  // Few reviews: repeat them so the scrolling row always fills wide screens.
+  const filled = reviews.length && reviews.length < 6 ? Array.from({ length: Math.ceil(6 / reviews.length) }, () => reviews).flat() : reviews
+  const rows = reviews.length >= 8 ? [reviews.slice(0, half), reviews.slice(half)] : [filled]
   const live = places.reduce((a, x) => a + x.count, 0)
   const total = live || p.data.fallback?.count || 0
   const avg = live ? places.reduce((a, x) => a + x.rating * x.count, 0) / live : p.data.fallback?.rating || 0
@@ -72,7 +83,7 @@ export function ReviewsStrip(p: { env: Env; data: Awaited<ReturnType<typeof load
         </div>
       )}
       <div class="wrap row" style="justify-content:center;gap:10px;margin-top:18px">
-        {ids[0] && <a class="btn ghost sm" href={places[0]?.url || placeLink(ids[0])} target="_blank" rel="noopener">Read all reviews on Google</a>}
+        {ids[0] && <a class="btn ghost sm" href={p.data.readLink || places[0]?.url || placeLink(ids[0])} target="_blank" rel="noopener">Read all reviews on Google</a>}
         {ids[0] && <a class="btn sm" href={writeReviewLink(ids[0])} target="_blank" rel="noopener">Write a review</a>}
       </div>
       {googleOn(p.env) && places.length > 0 && <p class="tiny muted" style="text-align:center;margin:8px 0 0">Reviews from Google</p>}

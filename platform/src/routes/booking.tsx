@@ -90,7 +90,7 @@ app.get('/book/scooter', async (c) => {
   const env = c.env
   const q = c.req.query()
   const start = normDT(q.start) || addDays(todayLocal(env), 1) + ' 09:00'
-  const end = normDT(q.end) || addDays(todayLocal(env), 4) + ' 09:00'
+  const end = normDT(q.end) || addDays(todayLocal(env), 2) + ' 09:00'
   const s = await getSettings(env.DB)
   const isStaff = !!c.get('user')
   const rangeErr = q.start ? validRange(env, start, end, s, isStaff) : null
@@ -182,7 +182,7 @@ app.get('/book/scooter', async (c) => {
             <div class="form-grid">
               <label>Full name (as in passport)<input name="guest_name" autocomplete="name" required maxlength={120} /></label>
               <label>Nationality<input name="nationality" autocomplete="country-name" required maxlength={60} /></label>
-              <label>Date of birth<input type="date" name="dob" max={addDays(todayLocal(env), -365 * 18)} required /></label>
+              <div data-dp="date" data-label="Date of birth"><label>Date of birth<input type="date" name="dob" min="1930-01-01" max={addDays(todayLocal(env), -365 * 18)} required /></label></div>
               <label>Passport number<input name="passport_no" required maxlength={30} autocapitalize="characters" /></label>
             </div>
             <h3 class="bk-sub">Contact</h3>
@@ -197,9 +197,9 @@ app.get('/book/scooter', async (c) => {
             <div class="form-grid">
               <label>Licence number<input name="licence_no" required maxlength={40} /></label>
               <label>Licence country<input name="licence_country" required maxlength={60} /></label>
-              <label>Licence valid until<input type="date" name="licence_expiry" min={end.slice(0, 10)} required /></label>
+              <div data-dp="date" data-label="Licence valid until" data-max={addDays(todayLocal(env), 365 * 30)}><label>Licence valid until<input type="date" name="licence_expiry" min={end.slice(0, 10)} required /></label></div>
               <label data-idp>IDP number<input name="idp_no" maxlength={40} required /></label>
-              <label data-idp>IDP valid until<input type="date" name="idp_expiry" min={end.slice(0, 10)} required /></label>
+              <div data-idp data-dp="date" data-label="IDP valid until" data-max={addDays(todayLocal(env), 365 * 5)}><label>IDP valid until<input type="date" name="idp_expiry" min={end.slice(0, 10)} required /></label></div>
             </div>
             <p class="small muted" data-idp-note hidden style="margin:6px 0 0">International Driving Permit is optional with your licence choice. Bring it if you have one.</p>
           </Sec>

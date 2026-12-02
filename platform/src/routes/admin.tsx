@@ -92,13 +92,13 @@ app.get('/admin/bookings', async (c) => {
         <input name="q" value={q.q || ''} placeholder="Name, ref, phone, email" style="flex:1 1 200px" />
         {!safari && <select name="kind" style="flex:0 1 160px"><option value="">All types</option>{Object.entries(KIND_LABEL).map(([k, l]) => <option value={k} selected={q.kind === k}>{l}</option>)}</select>}
         <select name="status" style="flex:0 1 160px"><option value="">All statuses</option>{Object.entries(STATUS_LABEL).map(([k, l]) => <option value={k} selected={q.status === k}>{l}</option>)}</select>
-        <input type="date" name="from" value={q.from || ''} style="flex:0 1 170px" aria-label="From date" />
+        <div data-dp="date" data-dp-compact data-label="From date" style="flex:0 1 190px"><input type="date" name="from" value={q.from || ''} aria-label="From date" /></div>
         <button class="btn dark">Filter</button>
       </form>
       <div class="card scroll"><table class="t cards">
         <thead><tr><th>Ref</th><th>Start</th><th>Type</th><th>Guest</th><th>What</th><th>Total</th><th>Status</th></tr></thead>
         <tbody>{results.map((b) => (
-          <tr><td data-label="Ref"><a href={`/staff/booking/${b.ref}`}>{b.ref}</a></td><td data-label="Start">{fmtDT(b.start_at)}</td><td data-label="Type">{KIND_LABEL[b.kind]}</td><td data-label="Guest">{b.guest_name}<br /><span class="tiny muted">{b.phone}</span></td>
+          <tr><td data-label="Ref"><a href={`/staff/booking/${b.ref}`}>{b.ref}</a></td><td data-label="Start">{fmtDT(b.start_at)}</td><td data-label="Type">{KIND_LABEL[b.kind]}</td><td data-label="Guest"><span>{b.guest_name}<br /><span class="tiny muted">{b.phone}</span></span></td>
             <td data-label="What">{b.vehicle_name || b.experience_name || `→ ${b.destination}`}</td><td data-label="Total">{b.total ? lkr(b.total) : '—'}</td><td data-label="Status"><span class="badge">{STATUS_LABEL[b.status]}</span></td></tr>
         ))}</tbody>
       </table></div>
@@ -177,7 +177,7 @@ app.get('/admin/vehicles', async (c) => {
         <form id="service" class="card stack" method="post" action={`/admin/vehicles/${v.id}/service`}>
           <h2 style="font-size:20px;margin:0">Log a service for {v.name}</h2>
           <div class="form-grid">
-            <label>Date<input type="date" name="serviced_on" value={todayLocal(env)} required /></label>
+            <div data-dp="date" data-label="Service date"><label>Date<input type="date" name="serviced_on" value={todayLocal(env)} max={todayLocal(env)} required /></label></div>
             <label>Odometer (km)<input type="number" name="km" value={v.odometer ?? 0} min="0" required /></label>
             <label>Cost (LKR, adds an expense)<input type="number" name="cost" min="0" /></label>
             <label>What was done<input name="note" placeholder="Oil change, brake pads…" /></label>
@@ -451,7 +451,7 @@ app.get('/admin/finance', async (c) => {
   return c.html(
     <AdminPage env={env} user={user} path="/admin/finance" title="Finance">
       <div class="row between"><h1 style="font-size:28px;margin:0">{safari ? 'Safari finance' : 'Finance'}</h1>
-        <form method="get" class="row"><input type="month" name="month" value={month} aria-label="Month" /><button class="btn dark sm">Show</button></form></div>
+        <form method="get" class="row"><div data-dp="month" data-dp-compact data-dp-submit data-label="Month" style="min-width:170px"><input type="month" name="month" value={month} aria-label="Month" required /></div><button class="btn dark sm dp-native">Show</button></form></div>
       <Msgs c={c} />
       <div class="tiles">
         <div class="stat">Income<b>{lkr(totalInc)}</b></div>
@@ -473,7 +473,7 @@ app.get('/admin/finance', async (c) => {
       <form class="card stack" method="post" action="/admin/finance/expense" enctype="multipart/form-data">
         <h2 style="font-size:18px;margin:0">Add expense</h2>
         <div class="form-grid">
-          <label>Date<input type="date" name="spent_on" value={todayLocal(env)} required /></label>
+          <div data-dp="date" data-label="Date"><label>Date<input type="date" name="spent_on" value={todayLocal(env)} required /></label></div>
           <label>Business<select name="business">{biz.map((b) => <option value={b}>{b === 'experience' ? 'safari & tours' : b}</option>)}</select></label>
           <label>Category<select name="category">{EXP_CATS.map((x) => <option>{x}</option>)}</select></label>
           <label>Amount (LKR)<input type="number" name="amount" min="1" required /></label>
@@ -694,8 +694,8 @@ app.get('/admin/promos', async (c) => {
             <label>Or LKR off<input type="number" name="amount" min="0" value="0" /></label>
             <label>For<select name="applies_to"><option value="all">Everything</option><option value="scooter">Scooters</option><option value="experience">Safari & tours</option></select></label>
             <label>Partner (hotel)<input name="partner" maxlength={80} /></label>
-            <label>Valid from<input type="date" name="valid_from" /></label>
-            <label>Valid until<input type="date" name="valid_to" /></label>
+            <div data-dp="date" data-label="Valid from (optional)"><label>Valid from<input type="date" name="valid_from" /></label></div>
+            <div data-dp="date" data-label="Valid until (optional)"><label>Valid until<input type="date" name="valid_to" /></label></div>
             <label>Max uses (empty = unlimited)<input type="number" name="max_uses" min="1" /></label>
           </div>
           <button class="btn dark">Create code</button>
@@ -755,6 +755,11 @@ app.get('/admin/reviews', async (c) => {
           <label style="flex:1 1 320px">Google Place IDs (comma separated)<input name="google_place_ids" value={s.google_place_ids || ''} /></label>
           <label style="flex:0 1 120px">Rating shown<input name="google_rating" value={s.google_rating || ''} inputmode="decimal" /></label>
           <label style="flex:0 1 140px">Review count<input name="google_review_count" value={s.google_review_count || ''} inputmode="numeric" /></label>
+          <div class="tiny muted" style="flex:1 1 100%;margin-top:6px"><b>Jeep safari listing</b> (shown on the safari pages)</div>
+          <label style="flex:1 1 260px">Safari Place ID<input name="safari_place_id" value={s.safari_place_id || ''} /></label>
+          <label style="flex:1 1 260px">Safari reviews link<input name="safari_review_link" type="url" value={s.safari_review_link || ''} placeholder="https://share.google/…" /></label>
+          <label style="flex:0 1 120px">Safari rating<input name="safari_rating" value={s.safari_rating || ''} inputmode="decimal" /></label>
+          <label style="flex:0 1 140px">Safari review count<input name="safari_review_count" value={s.safari_review_count || ''} inputmode="numeric" /></label>
           <button class="btn dark sm">Save</button>
         </form>
       </div>
@@ -806,7 +811,11 @@ app.post('/admin/reviews/places', async (c) => {
   const f = await c.req.parseBody()
   const ids = String(f.google_place_ids || '').split(/[\s,]+/).filter((x) => /^[\w-]{10,}$/.test(x)).join(',')
   const put = (k: string, v: string) => c.env.DB.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind(k, v)
-  await c.env.DB.batch([put('google_place_ids', ids), put('google_rating', String(Math.min(5, Math.max(0, Number(f.google_rating) || 0)) || '')), put('google_review_count', String(int(f.google_review_count) || ''))])
+  const rate = (v: unknown) => { const n = Math.min(5, Math.max(0, Number(v) || 0)); return n ? n.toFixed(1) : '' }
+  const sid = /^[\w-]{10,}$/.test(String(f.safari_place_id || '').trim()) ? String(f.safari_place_id).trim() : ''
+  const slink = /^https:\/\//.test(String(f.safari_review_link || '')) ? str(f.safari_review_link, 300) : ''
+  await c.env.DB.batch([put('google_place_ids', ids), put('google_rating', rate(f.google_rating)), put('google_review_count', String(int(f.google_review_count) || '')),
+    put('safari_place_id', sid), put('safari_review_link', slink), put('safari_rating', rate(f.safari_rating)), put('safari_review_count', String(int(f.safari_review_count) || ''))])
   return ok(c, '/admin/reviews', 'Place IDs saved.')
 })
 
