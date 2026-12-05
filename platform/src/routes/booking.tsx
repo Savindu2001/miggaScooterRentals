@@ -10,6 +10,7 @@ import { cardFee, utcToLocal, addDays, fmtDT, getSettings, int, isEmail, lkr, ne
 import { bookingByToken, bookingExtras, fillAgreement, moneySummary, permitLabel, STATUS_LABEL, type Booking } from '../lib/bookings'
 import { putSignature, putUpload } from '../lib/files'
 import { qrSvg } from '../lib/qr'
+import { expTotal, isUsd, jeepsFor, maxGuests, toLkr, usd, usdRate } from '../lib/expPrice'
 import { agreementPdf, toBase64 } from '../lib/agreementPdf'
 import { adminAlertEmail, experienceConfirmedEmail, extensionEmail, scooterConfirmedEmail, sendMail, taxiEmail } from '../lib/email'
 
@@ -466,15 +467,19 @@ app.post('/book/experience/:slug', async (c) => {
   const slot = String(f.slot || '').trim()
   if (!date || date < todayLocal(env)) return back('Please choose a date from today onwards.')
   if (!e.slots.split(',').map((x: string) => x.trim()).includes(slot)) return back('Please choose a start time.')
-  const pax = Math.max(1, Math.min(int(f.pax, 1), e.max_pax))
+  const pax = Math.max(1, Math.min(int(f.pax, 1), maxGuests(e)))
+  const jeeps = jeepsFor(e, pax)
   const name = str(f.guest_name, 120), email = str(f.email, 160).toLowerCase(), phone = str(f.phone, 30), hotel = str(f.pickup_location, 200)
   if (!name || !phone || !hotel) return back('Please fill in your name, phone and pickup hotel.')
   if (!isEmail(email)) return back('Please enter a valid email address.')
   const start = `${date} ${slot}`
   if (toMin(start) < toMin(nowLocal(env))) return back('That time has already passed.')
-  const used = await env.DB.prepare("SELECT COUNT(*) AS n FROM bookings WHERE kind='experience' AND experience_id=? AND start_at=? AND status IN ('pending','confirmed','active')").bind(e.id, start).first<{ n: number }>()
-  if ((used?.n ?? 0) >= e.capacity) return back('Sorry, that time is fully booked. Please choose another time or date.')
-  const price = e.price_per === 'person' ? e.price * pax : e.price
+  // Safaris: capacity = jeeps per time slot. Others: bookings per slot.
+  const used = await env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN jeeps > 0 THEN jeeps ELSE 1 END), 0) AS j FROM bookings WHERE kind='experience' AND experience_id=? AND start_at=? AND status IN ('pending','confirmed','active')").bind(e.id, start).first<{ n: number; j: number }>()
+  if (jeeps ? (used?.j ?? 0) + jeeps > e.capacity : (used?.n ?? 0) >= e.capacity) return back(jeeps ? 'Sorry, we do not have enough jeeps free at that time. Please choose another time or date, or message us on WhatsApp.' : 'Sorry, that time is fully booked. Please choose another time or date.')
+  const own = expTotal(e, pax)
+  const price = toLkr(own, e, usdRate(await getSettings(env.DB)))
+  const usdTotal = isUsd(e) ? own : 0
   const ids = new Set((Array.isArray(f.extras) ? f.extras : f.extras ? [f.extras] : []).map((x) => int(x)))
   const lines = (await extrasFor(env.DB, 'experience')).filter((x) => ids.has(x.id)).map((x) => extraLine(x, 1, pax))
   const extrasTotal = lines.reduce((a, l) => a + l.total, 0)
@@ -484,9 +489,9 @@ app.post('/book/experience/:slug', async (c) => {
   const ref = await nextRef(env.DB, 'MX', date.slice(0, 4))
   const token = randomToken(24)
   const r = await env.DB.prepare(
-    `INSERT INTO bookings (ref, token, kind, status, guest_name, email, phone, experience_id, start_at, pax, pickup_location, rental_price, extras_total, total, cost, notes, promo_code, discount)
-     VALUES (?,?,'experience','confirmed',?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`,
-  ).bind(ref, token, name, email, phone, e.id, start, pax, hotel, price, extrasTotal, price + extrasTotal - discount, e.cost, str(f.notes, 1000), promo ? promo.code : '', discount).first<{ id: number }>()
+    `INSERT INTO bookings (ref, token, kind, status, guest_name, email, phone, experience_id, start_at, pax, jeeps, usd_total, pickup_location, rental_price, extras_total, total, cost, notes, promo_code, discount)
+     VALUES (?,?,'experience','confirmed',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`,
+  ).bind(ref, token, name, email, phone, e.id, start, pax, jeeps, usdTotal, hotel, price, extrasTotal, price + extrasTotal - discount, e.cost * Math.max(1, jeeps), str(f.notes, 1000), promo ? promo.code : '', discount).first<{ id: number }>()
   if (promo) await usePromo(env.DB, promo.code)
   if (lines.length) await env.DB.batch(lines.map((l) => env.DB.prepare('INSERT INTO booking_extras (booking_id, extra_id, name, qty, unit_price, total) VALUES (?,?,?,?,?,?)').bind(r!.id, l.extra_id, l.name, l.qty, l.unit_price, l.total)))
   const b = (await bookingByToken(env.DB, token))!
@@ -562,7 +567,7 @@ app.get('/b/:token', async (c) => {
       <div class="card mt">
         <dl class="kv">
           {b.kind === 'scooter' && <><dt>Scooter</dt><dd>{b.vehicle_name} · {b.plate}</dd><dt>Pickup</dt><dd>{fmtDT(b.start_at)}</dd><dt>Return</dt><dd>{fmtDT(b.end_at)}</dd><dt>Where</dt><dd>{b.pickup_location}</dd><dt>Permit</dt><dd>{permitLabel(b)}</dd></>}
-          {b.kind === 'experience' && <><dt>When</dt><dd>{fmtDT(b.start_at)}</dd><dt>Guests</dt><dd>{b.pax}</dd><dt>Pickup</dt><dd>{b.pickup_location}</dd></>}
+          {b.kind === 'experience' && <><dt>When</dt><dd>{fmtDT(b.start_at)}</dd><dt>Guests</dt><dd>{b.pax}{b.jeeps > 0 ? ` · ${b.jeeps} ${b.jeeps === 1 ? 'jeep' : 'jeeps'}` : ''}</dd>{b.usd_total > 0 && <><dt>Price</dt><dd><b>{usd(b.usd_total)}</b> <span class="small muted">(about {lkr(b.rental_price)}) · pay in USD or LKR</span></dd></>}<dt>Pickup</dt><dd>{b.pickup_location}</dd></>}
           {b.kind === 'taxi' && <><dt>From</dt><dd>{b.pickup_location}</dd><dt>To</dt><dd>{b.destination}</dd><dt>Pickup</dt><dd>{fmtDT(b.start_at)}</dd><dt>Vehicle</dt><dd>{b.vehicle_type}</dd>{b.driver_name && b.driver_status === 'accepted' && <><dt>Driver</dt><dd>{b.driver_name} · <a href={`tel:${b.driver_phone}`}>{b.driver_phone}</a></dd></>}</>}
           <dt>{b.kind === 'taxi' ? 'Trip price' : 'Price'}</dt><dd>{b.rental_price ? lkr(b.rental_price) : 'We will confirm'}</dd>
           {extras.map((e) => <><dt>{e.name}{e.qty > 1 ? ` ×${e.qty}` : ''}</dt><dd>{e.total ? lkr(e.total) : 'Free'}</dd></>)}

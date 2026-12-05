@@ -1,3 +1,4 @@
+import { isUsd, jeepsFor, maxGuests, money, priceLabel, usdRate } from '../lib/expPrice'
 import { Hono } from 'hono'
 import type { AppEnv, Env } from '../lib/env'
 import { Page } from '../views/layout'
@@ -20,7 +21,7 @@ const app = new Hono<AppEnv>()
 
 type Experience = {
   id: number; slug: string; name: string; category: string; summary: string; description: string; includes: string
-  price: number; price_per: string; max_pax: number; slots: string; capacity: number; photo: string
+  price: number; price_per: string; extra_price: number; currency: string; max_pax: number; slots: string; capacity: number; photo: string
   duration: string; highlights: string; best_time: string; itinerary: string; excludes: string; bring: string; faq: string; gallery: string
 }
 const lines = (s: string) => (s || '').split('\n').map((l) => l.trim()).filter(Boolean)
@@ -197,7 +198,7 @@ async function experienceList(c: any, cats: string[], nav: 'safari' | 'tours', p
   const jsonld = results.map((e) => ({
     '@context': 'https://schema.org', '@type': 'TouristTrip', name: e.name, description: e.summary, url: `${env.SITE_URL}/experiences/${e.slug}`,
     provider: { '@type': 'TravelAgency', name: nav === 'safari' ? 'Migga Wild Jeep Safari' : 'Migga', address: place, telephone: '+' + env.WHATSAPP },
-    offers: e.price ? { '@type': 'Offer', price: e.price, priceCurrency: 'LKR' } : undefined,
+    offers: e.price ? { '@type': 'Offer', price: e.price, priceCurrency: isUsd(e) ? 'USD' : 'LKR' } : undefined,
   }))
   return c.html(
     <Page env={env} nav={nav} path={path} title={title} description={desc} jsonld={jsonld}>
@@ -210,7 +211,7 @@ async function experienceList(c: any, cats: string[], nav: 'safari' | 'tours', p
               <h3 style="margin:0">{e.name}</h3>
               <p class="muted small" style="margin:0">{e.summary}</p>
               <ul class="small" style="margin:0;padding-left:18px">{e.includes.split('\n').filter(Boolean).map((i) => <li>{i}</li>)}</ul>
-              <div class="row between"><b>{priceText(e.price, e.price_per === 'person' ? ' per person' : e.category === 'safari' ? ' per jeep' : ' per group')}</b><span class="small muted">{hasPickup(e) ? 'Pickup' : 'Starts'} {e.slots.split(',').join(' or ')}</span></div>
+              <div class="row between"><b>{priceLabel(e)}</b><span class="small muted">{hasPickup(e) ? 'Pickup' : 'Starts'} {e.slots.split(',').join(' or ')}</span></div>
               <div class="row"><a class="btn dark" href={`/experiences/${e.slug}`}>See details</a><a class="btn ghost" href={`/experiences/${e.slug}#book`}>Book</a></div>
             </article>
           ))}
@@ -244,7 +245,9 @@ app.get('/experiences/:slug', async (c) => {
   const faq = pairs(e.faq)
   const slides = slidesOf(e)
   const steps = pairs(e.itinerary)
-  const per = e.price_per === 'person' ? ' per person' : isSafari ? ' per jeep' : ' per group'
+  const rate = usdRate(await getSettings(env.DB))
+  const perGuest = (e.extra_price || 0) > 0
+  const per = perGuest ? ' first guest' : e.price_per === 'person' ? ' per person' : isSafari ? ' per jeep' : ' per group'
   const url = `${env.SITE_URL}/experiences/${e.slug}`
   const jsonld: object[] = [{
     '@context': 'https://schema.org', '@type': 'TouristTrip', name: e.name, description: e.summary, url,
@@ -252,7 +255,7 @@ app.get('/experiences/:slug', async (c) => {
     touristType: isSafari ? 'Wildlife' : 'Culture',
     itinerary: steps.length ? { '@type': 'ItemList', itemListElement: steps.map(([t, d], i) => ({ '@type': 'ListItem', position: i + 1, name: t, description: d })) } : undefined,
     provider: { '@type': 'TravelAgency', name: isSafari ? 'Migga Wild Jeep Safari' : 'Migga', telephone: '+' + env.WHATSAPP, address: place },
-    offers: e.price ? { '@type': 'Offer', price: e.price, priceCurrency: 'LKR', url, availability: 'https://schema.org/InStock' } : undefined,
+    offers: e.price ? { '@type': 'Offer', price: e.price, priceCurrency: isUsd(e) ? 'USD' : 'LKR', url, availability: 'https://schema.org/InStock' } : undefined,
   }, {
     '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [
       { '@type': 'ListItem', position: 1, name: 'Home', item: env.SITE_URL + '/' },
@@ -262,7 +265,7 @@ app.get('/experiences/:slug', async (c) => {
   }]
   if (faq.length) jsonld.push({ '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: faq.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })) })
   return c.html(
-    <Page env={env} nav={isSafari ? 'safari' : 'tours'} path={`/experiences/${e.slug}`} title={`${e.name} from Sigiriya · ${e.price ? lkr(e.price) + per : 'Book online'} · Migga`}
+    <Page env={env} nav={isSafari ? 'safari' : 'tours'} path={`/experiences/${e.slug}`} title={`${e.name} from Sigiriya · ${e.price ? (perGuest ? 'From ' + money(e.price, e) : money(e.price, e) + per) : 'Book online'} · Migga`}
       description={e.summary} image={e.photo || undefined} jsonld={jsonld}>
       <section class="hero">
         <div class="wrap">
@@ -274,7 +277,7 @@ app.get('/experiences/:slug', async (c) => {
               {e.duration && <span>{e.duration}</span>}
               <span>{hasPickup(e) ? 'Pickup' : 'Starts'} {e.slots.split(',').map((x) => x.trim()).join(' or ')}</span>
               {hasPickup(e) && <span>Hotel pickup</span>}
-              {isSafari && <span>Private jeep, up to {e.max_pax} people</span>}
+              {isSafari && <span>Up to {e.max_pax} guests per jeep · bigger groups get more jeeps</span>}
             </div>
           </div>
           {slides.length > 0 && <div class="media"><Carousel slides={slides} alt={e.name} eager /></div>}
@@ -304,14 +307,22 @@ app.get('/experiences/:slug', async (c) => {
           </div>
           <aside>
             <form class="card stack sticky" method="post" action={`/book/experience/${e.slug}`} id="book">
-              <div><b style="font-family:var(--head);font-size:26px">{e.price ? lkr(e.price) : 'Price on request'}</b>{e.price > 0 && <span class="muted">{per}</span>}</div>
+              <div><b style="font-family:var(--head);font-size:26px">{e.price ? money(e.price, e) : 'Price on request'}</b>{e.price > 0 && <span class="muted">{per}</span>}
+                {perGuest && <div class="small muted">+{money(e.extra_price, e)} for each extra guest{isSafari ? ` · ${e.max_pax} guests per jeep` : ''}</div>}</div>
               {err && <div class="notice bad">{err}</div>}
               <div class="grid-2">
                 <div data-dp="date" data-label="Date"><label>Date<input type="date" name="date" min={todayLocal(env)} value={tomorrow} required /></label></div>
                 <label>{hasPickup(e) ? 'Pickup time' : 'Start time'}<select name="slot">{e.slots.split(',').map((x) => <option>{x.trim()}</option>)}</select></label>
-                <label>People<input type="number" name="pax" min="1" max={e.max_pax} value="2" required /></label>
+                <label>{isSafari ? 'Guests' : 'People'}<input type="number" name="pax" min="1" max={maxGuests(e)} value="2" required inputmode="numeric" /></label>
                 <label>{hasPickup(e) ? 'Pickup hotel' : 'Your hotel'}<input name="pickup_location" placeholder="Hotel in Sigiriya" required /></label>
               </div>
+              {e.price > 0 && (
+                <div class="exp-total" id="exp-total" data-price={String(e.price)} data-extra={String(e.extra_price || 0)} data-per={e.price_per} data-jeep={isSafari ? String(e.max_pax) : '0'}
+                  data-usd={isUsd(e) ? '1' : '0'} data-rate={String(rate)}>
+                  <span class="et-guests">2 guests{isSafari ? ' · 1 jeep' : ''}</span><b class="et-sum">{money(e.price + (perGuest ? e.extra_price : e.price_per === 'person' ? e.price : 0), e)}</b>
+                  {isUsd(e) && <span class="tiny muted et-lkr" style="flex-basis:100%;text-align:right"></span>}
+                </div>
+              )}
               {extras.length > 0 && <fieldset><legend>Extras</legend>{extras.map((x) => (<label class="check"><input type="checkbox" name="extras" value={String(x.id)} /> {x.name} {x.price ? `(${lkr(x.price)}${x.per === 'person' ? ' per person' : ''})` : '(free)'}</label>))}</fieldset>}
               <label>Full name<input name="guest_name" autocomplete="name" required maxlength={120} /></label>
               <label>Email<input type="email" name="email" autocomplete="email" required /></label>
@@ -319,8 +330,9 @@ app.get('/experiences/:slug', async (c) => {
               <label>Promo code (optional)<input name="promo" maxlength={30} style="text-transform:uppercase" /></label>
               <label>Notes (optional)<textarea name="notes" maxlength={1000} style="min-height:70px"></textarea></label>
               <button class="btn big">Book now · pay on the day</button>
-              <p class="tiny muted" style="margin:0">Pay in cash, or by card (+ card service fee), on the day. Free cancellation up to 24 hours before.</p>
+              <p class="tiny muted" style="margin:0">Pay in cash (USD or LKR), or by card (+ card service fee), on the day. Free cancellation up to 24 hours before.</p>
             </form>
+            {e.price > 0 && <script src="/js/exp.js?v=1" defer></script>}
           </aside>
         </div>
       </section>

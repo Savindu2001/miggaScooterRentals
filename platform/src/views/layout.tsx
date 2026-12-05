@@ -37,7 +37,7 @@ function Head(p: { env: Env; title: string; description?: string; path?: string;
       <link rel="preconnect" href="https://fonts.googleapis.com" />
       <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="" />
       <link rel="stylesheet" href={FONTS} />
-      <link rel="stylesheet" href="/css/app.css?v=27" />
+      <link rel="stylesheet" href="/css/app.css?v=28" />
       {p.jsonld && <script type="application/ld+json">{raw(JSON.stringify(p.jsonld).replace(/</g, '\\u003c'))}</script>}
     </head>
   )

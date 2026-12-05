@@ -1,3 +1,4 @@
+import { priceLabel } from '../lib/expPrice'
 import { clearGoogleCache, getPlace, googleOn } from '../lib/google'
 import { clearContactCache, toWhatsApp } from '../lib/contact'
 import { Hono } from 'hono'
@@ -244,7 +245,7 @@ app.get('/admin/experiences', async (c) => {
       <Msgs c={c} />
       <div class="card scroll"><table class="t">
         <thead><tr><th>Name</th><th>Type</th><th>Price</th><th>Your cost</th><th>Times</th><th>Per slot</th><th>Active</th><th></th></tr></thead>
-        <tbody>{results.map((x) => <tr><td><a href={`/experiences/${x.slug}`} target="_blank">{x.name}</a></td><td>{x.category}</td><td>{lkr(x.price)} / {x.price_per}</td><td>{lkr(x.cost)}</td><td>{x.slots}</td><td>{x.capacity}</td><td>{x.active ? 'yes' : 'no'}</td><td><a href={`/admin/experiences?edit=${x.id}`}>Edit</a></td></tr>)}</tbody>
+        <tbody>{results.map((x) => <tr><td><a href={`/experiences/${x.slug}`} target="_blank">{x.name}</a></td><td>{x.category}</td><td>{priceLabel(x)}</td><td>{lkr(x.cost)}</td><td>{x.slots}</td><td>{x.capacity}</td><td>{x.active ? 'yes' : 'no'}</td><td><a href={`/admin/experiences?edit=${x.id}`}>Edit</a></td></tr>)}</tbody>
       </table></div>
       <form class="card stack" method="post" action="/admin/experiences" enctype="multipart/form-data">
         <h2 style="font-size:20px;margin:0">{e.id ? `Edit ${e.name}` : 'Add an experience'}</h2>
@@ -253,12 +254,14 @@ app.get('/admin/experiences', async (c) => {
           <label>Name<input name="name" value={e.name || ''} required /></label>
           <label>Web address (slug)<input name="slug" value={e.slug || ''} placeholder="minneriya-jeep-safari" required pattern="[a-z0-9-]+" /></label>
           <label>Type<select name="category">{['safari', 'tour', 'activity'].map((x) => <option selected={e.category === x}>{x}</option>)}</select></label>
-          <label>Price (LKR, 0 = on request)<input type="number" name="price" value={e.price ?? 0} min="0" /></label>
+          <label>Currency<select name="currency"><option value="LKR" selected={e.currency !== 'USD'}>LKR</option><option value="USD" selected={e.currency === 'USD'}>USD ($)</option></select></label>
+          <label>Price (0 = on request)<input type="number" name="price" value={e.price ?? 0} min="0" /></label>
+          <label>Each extra guest adds (0 = off)<input type="number" name="extra_price" value={e.extra_price ?? 0} min="0" /><span class="tiny muted">If set, Price is for the first guest. Safari: 75 + 10.</span></label>
           <label>Price is per<select name="price_per"><option value="group" selected={e.price_per === 'group'}>jeep / group</option><option value="person" selected={e.price_per === 'person'}>person</option></select></label>
-          <label>Max people<input type="number" name="max_pax" value={e.max_pax ?? 6} min="1" /></label>
-          <label>Your cost (jeep / guide)<input type="number" name="cost" value={e.cost ?? 0} min="0" /></label>
+          <label>Max people (safari: per jeep, more jeeps added)<input type="number" name="max_pax" value={e.max_pax ?? 6} min="1" /></label>
+          <label>Your cost (LKR, per jeep / guide)<input type="number" name="cost" value={e.cost ?? 0} min="0" /></label>
           <label>Start times (comma separated)<input name="slots" value={e.slots || '06:00,14:00'} /></label>
-          <label>Bookings per time slot<input type="number" name="capacity" value={e.capacity ?? 3} min="1" /></label>
+          <label>Per time slot (safari: jeeps, others: bookings)<input type="number" name="capacity" value={e.capacity ?? 3} min="1" /></label>
           <label>Sort order<input type="number" name="sort" value={e.sort ?? 0} /></label>
           <label>Photo<input type="file" name="photo_file" accept="image/*" /></label>
           <label class="check"><input type="checkbox" name="active" value="1" checked={e.id ? !!e.active : true} /> Show on website</label>
@@ -310,6 +313,7 @@ app.post('/admin/experiences', async (c) => {
       await env.DB.prepare('UPDATE experiences SET slug=?, name=?, category=?, summary=?, description=?, includes=?, price=?, price_per=?, max_pax=?, cost=?, slots=?, capacity=?, active=?, sort=?, duration=?, highlights=?, best_time=?, itinerary=?, excludes=?, bring=?, faq=?, gallery=? WHERE id=?').bind(...vals, ...details, id).run()
       if (photo) await env.DB.prepare('UPDATE experiences SET photo=? WHERE id=?').bind(photo, id).run()
     } else await env.DB.prepare('INSERT INTO experiences (slug, name, category, summary, description, includes, price, price_per, max_pax, cost, slots, capacity, active, sort, photo, duration, highlights, best_time, itinerary, excludes, bring, faq, gallery) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(...vals, photo || '', ...details).run()
+    await env.DB.prepare('UPDATE experiences SET extra_price=?, currency=? WHERE slug=?').bind(int(f.extra_price), String(f.currency) === 'USD' ? 'USD' : 'LKR', slug).run()
   } catch { return errTo(c, '/admin/experiences', 'That web address (slug) is already used.') }
   return ok(c, '/admin/experiences', 'Saved.')
 })
@@ -566,7 +570,7 @@ const SETTING_LABELS: [string, string][] = [
   ['shop_address', 'Shop address (shown to guests)'], ['maps_url', 'Google Maps link to the shop'], ['late_grace_min', 'Late return grace (minutes)'],
   ['late_fee_hour', 'Late fee per hour (LKR)'], ['late_full_day_hours', 'Charge a full day after this many hours late'], ['fuel_charge', 'Fuel shortfall charge (LKR)'],
   ['key_fee', 'Lost key (LKR)'], ['cancel_hours', 'Free cancellation until (hours before)'], ['retention_days', 'Delete documents & inspection photos after (days from return)'],
-  ['card_fee_pct', 'Card service fee % (bank charge, paid by guest)'], ['permit_service_price', 'AAC permit service price (LKR)'], ['delivery_enabled', 'Hotel delivery'], ['delivery_fee', 'Hotel delivery fee (LKR, 0 = free)'],
+  ['card_fee_pct', 'Card service fee % (bank charge, paid by guest)'], ['permit_service_price', 'AAC permit service price (LKR)'], ['delivery_enabled', 'Hotel delivery'], ['usd_rate', 'USD rate (LKR for $1, used for safari prices)'], ['delivery_fee', 'Hotel delivery fee (LKR, 0 = free)'],
 ]
 
 app.get('/admin/settings', async (c) => {

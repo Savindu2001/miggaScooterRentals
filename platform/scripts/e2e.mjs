@@ -267,9 +267,12 @@ cookie = ''
 const exp = { date: day(2), slot: '05:30', pax: 3, pickup_location: 'Hotel X', guest_name: 'Anna K', email: 'anna@example.com', phone: '0771234567', extras: '5' }
 r = await post('/book/experience/minneriya-jeep-safari', { form: exp, auth: false })
 ok(/^\/b\//.test(r.location), 'safari booked')
-for (let i = 0; i < 2; i++) await post('/book/experience/minneriya-jeep-safari', { form: exp, auth: false })
-r = await post('/book/experience/minneriya-jeep-safari', { form: exp, auth: false })
-ok(r.location.includes('fully%20booked'), 'slot capacity enforced')
+{ const g = await get(r.location, { auth: false }); ok(g.text.includes('$95') && g.text.includes('1 jeep'), 'safari price $75 + $10 per extra guest, 1 jeep for 3') }
+r = await post('/book/experience/minneriya-jeep-safari', { form: { ...exp, pax: 15 }, auth: false })
+{ const g = await get(r.location, { auth: false }); ok(g.text.includes('$215') && g.text.includes('3 jeeps'), 'big group: 15 guests = 3 jeeps, $215') }
+await post('/book/experience/minneriya-jeep-safari', { form: { ...exp, pax: 60 }, auth: false })
+r = await post('/book/experience/minneriya-jeep-safari', { form: { ...exp, pax: 60 }, auth: false })
+ok(r.location.includes('enough%20jeeps'), 'jeeps per slot capacity enforced')
 
 // ---------- safari detail page ----------
 r = await get('/experiences/minneriya-jeep-safari', { auth: false })

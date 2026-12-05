@@ -163,7 +163,7 @@ app.get('/staff/booking/:ref', async (c) => {
             {b.kind === 'scooter' && <><dt>Scooter <span class="si">ස්කූටරය</span></dt><dd><b>{b.vehicle_name} · {b.plate}</b></dd><dt>Pickup</dt><dd>{fmtDT(b.start_at)}</dd><dt>Return</dt><dd>{fmtDT(b.end_at)}</dd>
               <dt>Where</dt><dd>{b.pickup_location}</dd><dt>Passport</dt><dd>{b.passport_no}</dd><dt>DOB</dt><dd>{b.dob}</dd><dt>Licence</dt><dd>{b.licence_no} ({b.licence_country}){b.licence_expiry && <> · until {b.licence_expiry}</>}</dd><dt>IDP</dt><dd>{b.idp_no || '—'}{b.idp_expiry && <> · until {b.idp_expiry}</>}</dd>
               <dt>Permit</dt><dd>{permitLabel(b)}</dd><dt>Staying at</dt><dd>{b.stay_address}</dd><dt>Emergency</dt><dd>{b.emergency_contact}</dd></>}
-            {b.kind === 'experience' && <><dt>Experience</dt><dd><b>{b.experience_name}</b></dd><dt>When</dt><dd>{fmtDT(b.start_at)}</dd><dt>Guests</dt><dd>{b.pax}</dd><dt>Pickup</dt><dd>{b.pickup_location}</dd></>}
+            {b.kind === 'experience' && <><dt>Experience</dt><dd><b>{b.experience_name}</b></dd><dt>When</dt><dd>{fmtDT(b.start_at)}</dd><dt>Guests</dt><dd>{b.pax}{b.jeeps > 0 ? ` · ${b.jeeps} ${b.jeeps === 1 ? 'jeep' : 'jeeps'}` : ''}</dd>{b.usd_total > 0 && <><dt>Price (USD)</dt><dd>${b.usd_total}</dd></>}<dt>Pickup</dt><dd>{b.pickup_location}</dd></>}
             {b.kind === 'taxi' && <><dt>From</dt><dd>{b.pickup_location}</dd><dt>To</dt><dd><b>{b.destination}</b></dd><dt>Pickup</dt><dd>{fmtDT(b.start_at)}</dd><dt>Passengers</dt><dd>{b.pax}</dd><dt>Vehicle</dt><dd>{b.vehicle_type}</dd><dt>Driver</dt><dd>{b.driver_name ? `${b.driver_name} (${b.driver_status || 'offered'})` : '—'}</dd></>}
             {b.notes && <><dt>Guest notes</dt><dd>{b.notes}</dd></>}
           </dl>
@@ -350,7 +350,7 @@ app.get('/staff/tours-calendar', async (c) => {
   const gridEnd = addDays(gridStart, 42)
   const cat = c.req.query('cat') === 'safari' ? 'safari' : c.req.query('cat') === 'tour' ? 'tour' : ''
   const { results } = await env.DB.prepare(
-    `SELECT b.ref, b.guest_name, b.start_at, b.pax, b.status, b.pickup_location, e.name AS exp, e.category, e.capacity, e.slug
+    `SELECT b.ref, b.guest_name, b.start_at, b.pax, b.jeeps, b.status, b.pickup_location, e.name AS exp, e.category, e.capacity, e.slug
      FROM bookings b JOIN experiences e ON e.id = b.experience_id
      WHERE b.kind = 'experience' AND b.status IN ('pending','confirmed','active','completed') AND b.start_at >= ?1 AND b.start_at < ?2
      ${user.role === 'safari' || cat === 'safari' ? "AND e.category = 'safari'" : cat === 'tour' ? "AND e.category IN ('tour','activity')" : ''}
@@ -378,7 +378,7 @@ app.get('/staff/tours-calendar', async (c) => {
             return (
               <div class={`mc-day${d.slice(0, 7) !== m ? ' out' : ''}${d === today ? ' today' : ''}`}>
                 <div class="mc-num"><span>{Number(d.slice(8))}</span>{list.length > 0 && <span class="tiny muted">{list.reduce((a, b) => a + b.pax, 0)} pax</span>}</div>
-                {list.slice(0, 4).map((b) => <a class={`mc-chip ${kind(b)}${b.status === 'pending' ? ' pending' : ''}`} href={`/staff/booking/${b.ref}`} title={`${b.exp} · ${b.guest_name} · ${b.pax} pax · ${b.pickup_location}`}>{b.start_at.slice(11)} {b.exp.replace(/ (National Park|Jeep Safari|Safari)/g, '')} · {b.pax}</a>)}
+                {list.slice(0, 4).map((b) => <a class={`mc-chip ${kind(b)}${b.status === 'pending' ? ' pending' : ''}`} href={`/staff/booking/${b.ref}`} title={`${b.exp} · ${b.guest_name} · ${b.pax} pax${b.jeeps ? ` · ${b.jeeps} jeep(s)` : ''} · ${b.pickup_location}`}>{b.start_at.slice(11)} {b.exp.replace(/ (National Park|Jeep Safari|Safari)/g, '')} · {b.pax}</a>)}
                 {list.length > 4 && <span class="tiny muted">+{list.length - 4} more</span>}
               </div>
             )
@@ -390,7 +390,7 @@ app.get('/staff/tours-calendar', async (c) => {
           <div class="ag-day"><div class="ag-date"><span>{t[0].replace(',', '')}</span><b>{t[1]}</b><span>{t[2]}</span></div>
             <div class="ag-list">{on(d).map((b) => (
               <a class={`ag-item ${kind(b)}`} href={`/staff/booking/${b.ref}`}><span><b>{b.start_at.slice(11)} · {b.exp}</b><br /><span class="small muted">{b.guest_name} · {b.pickup_location || 'pickup not set'}</span></span>
-                <span style="text-align:right"><b>{b.pax}</b><br /><span class="tiny muted">{b.status === 'pending' ? 'pending' : 'pax'}</span></span></a>
+                <span style="text-align:right"><b>{b.pax}</b><br /><span class="tiny muted">{b.status === 'pending' ? 'pending' : b.jeeps > 1 ? `pax · ${b.jeeps} jeeps` : 'pax'}</span></span></a>
             ))}</div></div>
         ) })}
         {!agendaDays.length && <p class="muted" style="margin:0">No safari or tour bookings in this period.</p>}

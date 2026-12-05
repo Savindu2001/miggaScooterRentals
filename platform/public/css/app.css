@@ -510,3 +510,7 @@ footer.site .ft-bottom{display:flex;flex-wrap:wrap;justify-content:space-between
   footer.site .ft-rock{height:90px;top:-89px}
   .ft-cta-t{font-size:28px}
 }
+/* experience live total */
+.exp-total{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 10px;background:var(--warm,#f5f1e8);border-radius:12px;padding:12px 14px}
+.exp-total .et-guests{font-weight:600;font-size:14px}
+.exp-total .et-sum{font-family:var(--head);font-size:24px}

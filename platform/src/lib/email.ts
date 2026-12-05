@@ -135,7 +135,7 @@ export function experienceConfirmedEmail(env: Env, b: Booking, extras: BookingEx
   const includes = (b.experience_includes || '').split('\n').filter(Boolean)
   const body =
     section('', `<table role="presentation" width="100%" style="background:${C.warm};border-radius:12px"><tr><td style="padding:14px 16px;color:#8A4B08;font-size:13px">Pickup<br><b style="font-size:16px">${esc(fmtDT(b.start_at))}</b></td><td style="padding:14px 16px;color:#8A4B08;font-size:13px">From<br><b style="font-size:16px">${esc(b.pickup_location || 'To be confirmed')}</b></td></tr></table>`) +
-    section('Your booking', table(row('Guests', String(b.pax)) + priceRows(b, extras, m))) +
+    section('Your booking', table(row('Guests', String(b.pax) + (b.jeeps > 0 ? ` · ${b.jeeps} ${b.jeeps === 1 ? 'jeep' : 'jeeps'}` : '')) + (b.usd_total > 0 ? row('Safari price', `$${b.usd_total} · pay in USD or LKR on the day`, true) : '') + priceRows(b, extras, m))) +
     (includes.length ? section('Included', `<ul style="margin:0;padding-left:20px;font-size:14px;line-height:1.8">${includes.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>`, '#FBF7EE') : '') +
     section('', `<div style="font-size:14px;line-height:1.6;color:${C.muted};margin-bottom:10px">We send your driver's name, phone and vehicle number the evening before.</div>` + button(`${env.SITE_URL}/b/${b.token}`, 'View or change booking', true))
   return layout(env, {
